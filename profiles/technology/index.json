@@ -1,0 +1,27 @@
+[
+  {
+    "id": "typescript",
+    "name": "TypeScript",
+    "summary": "TypeScript 库、SDK 和 Node.js CLI 的类型检查、测试与发行验证"
+  },
+  {
+    "id": "c-cpp",
+    "name": "C/C++",
+    "summary": "CMake 与 CTest 构建、资源生命周期和 ABI 审查"
+  },
+  {
+    "id": "android",
+    "name": "Android 原生",
+    "summary": "Kotlin、Jetpack Compose 与 Java、Views 项目的 Gradle 构建和测试"
+  },
+  {
+    "id": "ios",
+    "name": "iOS 原生",
+    "summary": "Swift、SwiftUI 与 UIKit、Objective-C 项目的 Xcode 构建和测试"
+  },
+  {
+    "id": "harmonyos",
+    "name": "HarmonyOS",
+    "summary": "Stage 模型、ArkTS、ArkUI 与 Hvigor 构建和测试"
+  }
+]
