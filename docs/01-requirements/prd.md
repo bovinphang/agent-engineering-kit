@@ -77,7 +77,7 @@ flowchart TB
 - **Contract Engine**：校验任务契约是否可执行、有完成定义、有允许修改范围和可运行测试。
 - **Evidence/Gates**：存储执行命令、时间戳、退出码、环境、Commit SHA、测试文件和审查结论；允许重跑，不允许伪造通过状态。
 - **Adapter SDK**：向不同 Agent 安装/渲染 Skills、规则、命令；能力发现，低保真适配时明确降级。
-- **Profile Packs**：React/Vue、Spring Boot、Go、Rust、Python、Tauri/Electron、Flutter/React Native 等，不写死在内核。
+- **Profile Packs**：首版提供 TypeScript（库、SDK 或 Node.js CLI）、C/C++（CMake/CTest）、Android（Kotlin/Jetpack Compose）、iOS（Swift/SwiftUI）、HarmonyOS（Stage/ArkTS/ArkUI）五类可组合的技术栈指南，由项目显式启用。React/Vue、Spring Boot、Go、Rust、Python、Tauri/Electron、Flutter/React Native 等保留在后续扩展范围。参见[技术栈验收记录](../09-delivery/technology-profile-packs-verification.md)。
 
 ## 4. 九阶段可恢复工作流与门禁
 

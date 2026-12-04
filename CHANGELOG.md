@@ -1,5 +1,11 @@
 # Changelog
 
+## 未发布
+
+- 新增 `typescript`、`c-cpp`、`android`、`ios` 和 `harmonyos` 五个内置技术栈包。项目可显式启用，手动 Skill、阶段 Agent 和独立审查均可读取对应指南。
+- 任务契约新增可选的 `verification.timeout_ms`，默认每条命令仍为 30000 毫秒。
+- npm 归档已验证五份完整指南。真实样例结果见[TypeScript](docs/09-delivery/technology-profile-packs-verification.md#typescript)、[C/C++](docs/09-delivery/technology-profile-packs-verification.md#c-cpp)、[Android](docs/09-delivery/technology-profile-packs-verification.md#android)、[iOS](docs/09-delivery/technology-profile-packs-verification.md#ios)和 [HarmonyOS](docs/09-delivery/technology-profile-packs-verification.md#harmonyos)验收记录，含各自待验证项。
+
 ## 0.1.0 - 2026-11-17 (local MVP preview)
 
 - Nine-stage recoverable workflow with atomic state and append-only events.

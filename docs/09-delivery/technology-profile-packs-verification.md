@@ -1,0 +1,146 @@
+# 技术栈 Profile Packs 验收记录
+
+验收日期为 2026-12-04，CLI 包版本为 0.2.0。五份指南均通过 npm 归档验证，四套样例用各自真实工具链运行并通过 AEK 验证门禁。
+
+| 包 | 首版样例结果 |
+| --- | --- |
+| [typescript](#typescript) | Windows 上类型检查、构建和 Node 单测通过。 |
+| [c-cpp](#c-cpp) | Windows 上 CMake 配置、C11/C++17 构建和 CTest 通过。 |
+| [android](#android) | Windows 上 Gradle Wrapper JAR 构建 Debug APK 并通过 Kotlin JVM 单测。Linux Wrapper、设备测试和 Java/Views 存量工程待验证。 |
+| [ios](#ios) | 指南已随包验证。受验收主机环境限制，SwiftUI 模拟器基线、真机和 UIKit/Objective-C 待验证。 |
+| [harmonyos](#harmonyos) | Windows 上 Hvigor 构建 Stage 应用的未签名 HAP 并通过 ArkTS 本地单测。设备测试待验证。 |
+
+## npm 发行包
+
+在 Windows 10（19045）、Node.js 24.15.0 和 npm 11.12.1 下，从仓库执行 `npm pack --ignore-scripts --pack-destination <临时目录> --json`。生成 `agent-engineering-kit-0.2.0.tgz`，再执行 `tar -xzf <归档> -C <临时目录>`。这两个命令均退出 `0`。
+
+在另一个空临时项目中，用绝对路径运行解包后的入口。以下九次 CLI 调用均退出 `0`。用 `tar -tzf <归档>` 同时检查归档路径，确认无本机 SDK、应用构建产物、证书或私钥。五个包的目录与 Markdown 指南均在归档内。
+
+~~~text
+node <临时目录>/package/bin/ai-engineering.mjs profile list
+node <临时目录>/package/bin/ai-engineering.mjs profile show typescript
+node <临时目录>/package/bin/ai-engineering.mjs profile show c-cpp
+node <临时目录>/package/bin/ai-engineering.mjs profile show android
+node <临时目录>/package/bin/ai-engineering.mjs profile show ios
+node <临时目录>/package/bin/ai-engineering.mjs profile show harmonyos
+node <临时目录>/package/bin/ai-engineering.mjs init
+node <临时目录>/package/bin/ai-engineering.mjs profile enable typescript c-cpp android ios harmonyos
+node <临时目录>/package/bin/ai-engineering.mjs profile show --enabled
+~~~
+
+比对 `profile list` 与仓库 `profiles/technology/index.json` 的目录顺序、名称和摘要，初始 `enabled` 均为 `false`。逐包比对 `profile show <id>` 的 `guide` 字段与该包源文件全文，包括换行。最后核对 `profile show --enabled` 的完整输出等于五次逐包查询的结果，且 `.ai-engineering/config.json` 的 `technologyProfiles` 等于上例的启用顺序。
+
+## 样例通用步骤
+
+1. 为每个样例创建独立 Git 仓库，准备对应工具链与最小工程。把依赖目录、本机配置和构建输出加入项目自身的忽略规则。运行 `aek init --kind feature`、`aek profile enable <id>`，提交样例基线、`.ai-engineering/config.json` 和初始化生成的 `.ai-engineering/.gitignore`。
+2. 运行 `aek start "验证技术栈样例" --mode feature`，依次编写 `docs/01-requirements/analysis.md`、`docs/01-requirements/spec.md` 和 `docs/03-architecture/design.md`，每完成一项运行 `aek advance`。Spec 使用 `## FR-001 样例通过验证` 和 `AC-FR-001-01: 样例构建成功且断言通过。`。
+3. 复制 AEK 发行目录中的 `templates/contracts/task-contract.json` 至 `docs/06-tasks/contracts/TASK-001.json`。引用上述 FR 和 AC，将 `allowed_paths` 设为实际修改的样例源码与测试范围，并把下文的参数数组按顺序写入 `verification.commands`。运行 `aek contract-check` 和 `aek advance`，提交批准的契约和源码、测试改动，再运行 `aek advance` 进入验证。
+4. 在干净工作区运行 `aek verify --allow-exec`，查看日志和构建产物，再运行 `aek advance`。四套实测样例均进入 `review`。下文的日志相对于各自样例根目录，取自 `.ai-engineering/state.json` 中的命令证据。每次复测产生新的日志文件名。四套实测样例的任务契约均为每条命令配置了 600000 毫秒的超时。
+
+## TypeScript
+
+**环境与工程。** Windows 10（19045）、Node.js 24.15.0、TypeScript 5.9.3。新建 `"type": "module"` 的 npm 项目，用 `npm install --save-dev --save-exact typescript@5.9.3` 安装编译器。`tsconfig.json` 启用 `strict`，设置 `target: ES2022`、`module: NodeNext`、`rootDir: src`、`outDir: dist`，包含 `src`。在 `src/add.ts` 导出带数字类型的 `add(a, b)`，返回两数之和。在 `test/add.test.mjs` 用 `node:test` 从 `../dist/add.js` 导入并断言 `add(2, 3) === 5`。忽略 `dist/` 和 `node_modules/`。
+
+### 命令
+
+~~~json
+[
+  ["node", "node_modules/typescript/bin/tsc", "--noEmit", "-p", "tsconfig.json"],
+  ["node", "node_modules/typescript/bin/tsc", "-p", "tsconfig.json"],
+  ["node", "--test", "test/add.test.mjs"]
+]
+~~~
+
+| 检查 | 退出码 | AEK 耗时 | 日志 |
+| --- | --- | --- | --- |
+| 类型检查通过 | 0 | 8921 ms | `.ai-engineering/evidence/41d73236-1fa7-4811-bf4c-03d6dd6e2860.log` |
+| 编译生成 `dist/add.js` | 0 | 7162 ms | `.ai-engineering/evidence/e63b6f63-84f5-4287-82bc-d968e73b3d33.log` |
+| `adds integers` 测试通过，1/1 | 0 | 913 ms | `.ai-engineering/evidence/a14e326c-1ff7-406c-93b8-ace1af24abb6.log` |
+
+<a name="c-cpp"></a>
+
+## C/C++
+
+**环境与工程。** Windows 10（19045）、CMake/CTest 3.29.2、GCC/G++ 13.2.0、Ninja 1.12.0。在 `CMakeLists.txt` 用 `project(ProfileSample LANGUAGES C CXX)` 声明双语言工程，将 `add.c` 加入 C11 静态库 `sample`。`add.c` 定义 `int add(int a, int b)` 并返回 `a + b`。把 `add_test.cpp` 编译为 C++17 可执行文件 `sample_test` 并链接 `sample`。测试经 `extern "C" int add(int a, int b);` 调用 C 函数，返回 `add(2, 3) == 5 ? 0 : 1`。调用 `enable_testing()`，用 `add_test(NAME add_c_from_cpp COMMAND sample_test)` 注册测试。忽略 `build/`。
+
+### 命令
+
+~~~json
+[
+  ["cmake", "-S", ".", "-B", "build", "-G", "Ninja", "-DCMAKE_C_COMPILER=gcc", "-DCMAKE_CXX_COMPILER=g++", "-DCMAKE_BUILD_TYPE=Debug"],
+  ["cmake", "--build", "build", "--config", "Debug"],
+  ["ctest", "--test-dir", "build", "-C", "Debug", "--output-on-failure"]
+]
+~~~
+
+| 检查 | 退出码 | AEK 耗时 | 日志 |
+| --- | --- | --- | --- |
+| 配置识别 C 和 C++ 编译器 | 0 | 4085 ms | `.ai-engineering/evidence/4ef8e591-ce93-4822-b670-986c9356a63d.log` |
+| 编译并链接 `build/libsample.a` 和 `build/sample_test.exe` | 0 | 4391 ms | `.ai-engineering/evidence/47024403-7c91-480c-a23d-5b2b0100e5e1.log` |
+| `add_c_from_cpp` 测试通过，1/1。CTest 另写入 `build/Testing/Temporary/LastTest.log` | 0 | 1487 ms | `.ai-engineering/evidence/c75a12f5-0862-499b-b530-411eb3ef72ae.log` |
+
+## Android
+
+**环境与工程。** Windows 10（19045）、Temurin JDK 25.0.3、Gradle 9.1.0、Android Gradle Plugin 9.0.1、Kotlin/Compose 插件 2.2.10、Android SDK API 36、Build Tools 36.0.0。创建包含 `app` 模块的 Kotlin Compose 应用 `ProfileSample`，在 `settings.gradle` 配置 Google、Maven Central 和 Gradle Plugin Portal，保留 Gradle 9.1.0 Wrapper。模块的 `compileSdk` 和 `targetSdk` 为 36，`minSdk` 为 24，启用 `buildFeatures.compose`，依赖 `androidx.activity:activity-compose:1.10.1`、`androidx.compose.material3:material3:1.3.2` 和 `junit:junit:4.13.2`。将 `example.profiles.MainActivity` 注册为启动 Activity，在 `setContent` 中展示 `add(2, 3)`，在 `app/src/test/java/example/profiles/AddTest.kt` 用 JUnit 断言其结果为 `5`。忽略 `local.properties`、`.gradle/`、`.kotlin/` 和各模块的 `build/`。
+
+按宿主配置 JDK 与 SDK。验证使用本地 Gradle 9.1.0 发行 ZIP，复测也可用 Wrapper 的官方发行 URL。先运行同一 JAR 入口的两个任务预热依赖和 Gradle 发行包，首次命令省略 `--offline`。签名验证执行以下参数，契约超时为 `600000` 毫秒。
+
+~~~json
+[
+  ["D:/Program Files/Eclipse Adoptium/jdk-25.0.3.9-hotspot/bin/java.exe", "-classpath", "gradle/wrapper/gradle-wrapper.jar", "org.gradle.wrapper.GradleWrapperMain", "--offline", "--no-daemon", "--rerun-tasks", ":app:assembleDebug", ":app:testDebugUnitTest"]
+]
+~~~
+
+| 检查 | 退出码 | AEK 耗时 | 日志 |
+| --- | --- | --- | --- |
+| `:app:assembleDebug` 生成 `app/build/outputs/apk/debug/app-debug.apk`，`:app:testDebugUnitTest` 通过 1/1。XML 报告位于 `app/build/test-results/testDebugUnitTest/TEST-example.profiles.AddTest.xml` | 0 | 78099 ms | `.ai-engineering/evidence/7b44d8dd-b0c6-4681-a526-b86e21dea274.log` |
+
+- **Linux Wrapper 待验证。** 准备兼容的 Linux JDK、Android SDK 和可执行 Wrapper，运行 `["./gradlew", "--no-daemon", ":app:assembleDebug", ":app:testDebugUnitTest"]`，核对 APK 与测试 XML。
+- **设备测试待验证。** 准备 Android 模拟器或已连通的真机，在 `app/src/androidTest` 添加可执行断言，用同一 Wrapper 入口运行 `:app:connectedDebugAndroidTest`，核对 `app/build/outputs/androidTest-results/connected/`。
+- **Java/Views 存量工程待验证。** 选有 Wrapper 和 Java 单测的 Views 项目，按实际变体运行 assemble 和 JVM 测试任务，记录测试 XML。
+
+## iOS
+
+**SwiftUI 模拟器基线待验证。** 本次 Windows 主机缺少 macOS、Xcode、iOS SDK 和模拟器运行时。补测时记录 `sw_vers`、`xcodebuild -version`、SDK 和模拟器型号与版本。在 Xcode 创建 SwiftUI iOS App `ProfileSample`，启用 Unit Test target 和共享 scheme。添加可由应用访问的加法函数，并在测试 target 中用 `XCTAssertEqual(add(2, 3), 5)` 验证结果。忽略 `.build/` 和 Xcode 的 `xcuserdata/`。
+
+先列出工程中的 scheme 和该 scheme 支持的运行目标，用实际模拟器 ID 替换以下占位符。在新样例中执行测试，复测时使用尚不存在的结果包路径。根据 Xcode 实测耗时设置 `verification.timeout_ms`。
+
+~~~json
+[
+  ["xcodebuild", "-list", "-project", "ProfileSample.xcodeproj"],
+  ["xcodebuild", "-showdestinations", "-project", "ProfileSample.xcodeproj", "-scheme", "ProfileSample"]
+]
+~~~
+
+~~~json
+[
+  ["xcodebuild", "-project", "ProfileSample.xcodeproj", "-scheme", "ProfileSample", "-destination", "id=<模拟器 ID>", "-derivedDataPath", ".build/xcode", "-resultBundlePath", ".build/profile.xcresult", "test"]
+]
+~~~
+
+预期生成 `.build/xcode/Build/Products/` 下的模拟器构建产物和 `.build/profile.xcresult` 测试结果包。补测时用 Xcode 查看实际执行及通过的测试数，并记录 AEK 退出码和日志路径。
+
+- **UIKit/Objective-C 存量工程待验证。** 使用含 UIKit 和 Objective-C 的工程，按实际 workspace 或 project 及 scheme 重跑模拟器测试，覆盖 Objective-C 源码或 Swift 桥接入口。
+- **真机及 UI 测试待验证。** 准备设备、项目要求的签名配置，以及可运行的 UI Test target，按相应 scheme 和设备 destination 执行，记录结果包及设备信息。
+
+## HarmonyOS
+
+**环境与工程。** Windows 10（19045）、DevEco Studio 随附 Node.js 18.20.1、Hvigor 5.19.7、HarmonyOS 5.1.1 SDK（API 19，5.1.1.212）、`@ohos/hypium` 1.0.21。将 DevEco Studio 安装目录下的 `plugins/codegenie-plugin/profile/previewProjectTemplate` 复制到样例目录，保留 Stage/ArkUI 的 `entry` 模块、`default` 产品与目标。该模板的 `compatibleSdkVersion` 为 `5.0.0(12)`。将 `DEVECO_SDK_HOME` 指向 DevEco Studio 安装目录下的 `sdk/`，在根 `oh-package.json5` 的 `devDependencies` 加入 `"@ohos/hypium": "1.0.21"`，再运行 `ohpm install --all`。用下列 DevEco 随附的 Node/Hvigor 入口执行 `tasks` 确认任务。用 `entry/src/test/LocalUnit.test.ets` 提供 `localUnitTest#assertContain`，断言 `'abc'` 包含 `'b'`，由模板的 `List.test.ets` 注册。忽略 `local.properties`、`.hvigor/` 以及各模块的 `build/`、`.test/` 和 `oh_modules/`。
+
+### 命令
+
+~~~json
+[
+  ["D:/Program Files/Huawei/DevEco Studio/tools/node/node.exe", "D:/Program Files/Huawei/DevEco Studio/tools/hvigor/bin/hvigorw.js", "test", "-p", "module=entry", "-p", "scope=localUnitTest#assertContain", "--no-daemon"],
+  ["D:/Program Files/Huawei/DevEco Studio/tools/node/node.exe", "D:/Program Files/Huawei/DevEco Studio/tools/hvigor/bin/hvigorw.js", "--mode", "module", "-p", "module=entry@default", "-p", "product=default", "-p", "buildMode=debug", "assembleHap", "--no-daemon"]
+]
+~~~
+
+| 检查 | 退出码 | AEK 耗时 | 日志 |
+| --- | --- | --- | --- |
+| 本地 Hypium 单测 `assertContain` 通过，1/1，可离机运行。报告位于 `entry/.test/default/intermediates/test/coverage_data/test_result.txt` | 0 | 22787 ms | `.ai-engineering/evidence/92bc94f0-b3d8-4f15-bbac-63dc058f9c13.log` |
+| 组装 `entry/build/default/outputs/default/entry-default-unsigned.hap` | 0 | 21495 ms | `.ai-engineering/evidence/743e514e-fa8a-4486-9628-57d6a264119e.log` |
+
+**设备测试待验证。** 使用 DevEco Studio 配置兼容的设备或模拟器和项目签名，运行 `entry/src/ohosTest` 对应的设备测试任务。使用当前工程的 Hvigor 任务输出确认参数，记录设备、SDK、测试日志和实际测试数。
+
+原始预览模板在首次试跑时报 `@ohos/hypium` 依赖解析失败。补齐根目录测试依赖后重新运行，上表记录最终通过 AEK 门禁的两条命令。

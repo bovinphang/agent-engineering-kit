@@ -77,3 +77,36 @@ node "$AEK\bin\ai-engineering.mjs" uninstall codex --project "$Repo"
 - 修改 `spec.md` / `design.md` / 任务契约，下一次 `status` 会自动判定对应的下游阶段失效；不得使用旧证据交付。
 - 手动编辑 `.ai-engineering/state.json` 和 `.evidence-key` 属于破坏性操作，不会被视为合法完成。
 - 提供源码包意味着可将其推入个人 GitHub 仓库；**本轮没有代你操作 GitHub 创建/推送仓库。**
+
+## 6. 启用技术栈 Profile Packs
+
+在项目根目录运行以下命令。`aek` 也可替换为 `node <解压目录>/bin/ai-engineering.mjs`。目录和单包指南可在初始化前查询。在已有项目中，从 `profile enable` 开始使用已初始化的配置。
+
+```text
+aek profile list
+aek profile show android
+aek init
+aek profile enable android c-cpp
+aek profile show --enabled
+```
+
+每个项目显式选择需要的包。上例先启用 Android，再启用 C/C++。把 `.ai-engineering/config.json` 提交到 Git，让团队成员和读取待审提交的独立审查使用同一组指南。阶段 Agent 会自动读取已启用的指南。使用已安装的旧版 Skill 手动规划、实现或审查时，可直接运行 `aek profile show --enabled` 并参照任务涉及模块的指南。
+
+如需更新已安装的 Skill 文件，先用 `aek uninstall <agent> --dry-run` 查看将删除的文件并审查自定义内容。按第 5 节处理冲突，再执行 `aek uninstall <agent>` 和 `aek install <agent>`。
+
+将项目实际用到的验证命令写入任务契约的 `verification.commands`。每条命令使用参数数组，CLI 在项目根目录直接执行。审阅这些命令并确认可以执行后，运行 `aek verify --allow-exec`。可选的 `verification.timeout_ms` 是每条命令的超时毫秒数，取值为 `1` 到 `900000` 的整数，省略时为 `30000`。
+
+Windows 上可让 Java 直接运行项目的 Gradle Wrapper JAR，构建 Debug APK 并运行 JVM 单元测试。把示例中的 `java` 换成仓库要求的 JDK 可执行文件，或确保它在 `PATH` 上。
+
+```json
+{
+  "verification": {
+    "commands": [
+      ["java", "-classpath", "gradle/wrapper/gradle-wrapper.jar", "org.gradle.wrapper.GradleWrapperMain", "--no-daemon", ":app:assembleDebug", ":app:testDebugUnitTest"]
+    ],
+    "timeout_ms": 600000
+  }
+}
+```
+
+Windows 样例预热依赖后，以同一 JAR 入口加 `--offline --rerun-tasks` 实际运行。退出码为 `0`，用时约 78 秒，生成 Debug APK 并通过 1 项 JVM 单测。完整命令、SDK 版本、证据与各平台待验证项见[技术栈验收记录](technology-profile-packs-verification.md)。
