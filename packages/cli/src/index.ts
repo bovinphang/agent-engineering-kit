@@ -6,9 +6,13 @@ import { installAgent, uninstallAgent, verifyAgentInstallation, Agent } from '..
 import { readTextOrEmpty } from '../../core/src/io.js';
 import { detectHost, runAgentStage, runIndependentReview, type CliAgent } from '../../agents/src/runtime.js';
 import { driveWorkflow } from '../../agents/src/drive.js';
+import { enableTechnologyProfiles, getEnabledTechnologyProfiles, listTechnologyProfiles, loadTechnologyCatalog } from '../../core/src/technology-profiles.js';
 const help=`AI-Native Engineering Kit (aek) v0.2.0
 Usage: aek <command> [arguments] [--project <path>]
   init [--kind greenfield|feature] [--risk standard|regulated] [--dry-run]
+  profile list                            List technology profiles and enabled status
+  profile show <id> | --enabled           Show a profile or all enabled profiles with guides
+  profile enable <id>...                  Enable technology profiles for an initialized project
   install codex|claude|cursor [--dry-run]   Install skills & rules (existing files untouched)
   uninstall codex|claude|cursor [--dry-run]  Remove only unchanged installed files
   adapter-check codex|claude|cursor          Verify skill/rule assets; not host smoke test
@@ -37,8 +41,61 @@ Read docs/09-delivery/quickstart.md for full instructions.
 const getOption=(args:string[],name:string,defaultValue?:string)=>{const i=args.indexOf(name);return i>=0?args[i+1]:defaultValue;};
 const flags=(args:string[])=>args.filter((x,i)=>!x.startsWith('--')&&(i===0||!args[i-1]?.startsWith('--')));
 const out=(data:unknown)=>console.log(typeof data==='string'?data:JSON.stringify(data,null,2));
+
+async function runProfileCommand(args: string[]): Promise<void> {
+  let project: string | undefined;
+  const positionals: string[] = [];
+  for (let index = 0; index < args.length; index++) {
+    const arg = args[index]!;
+    if (arg === '--project') {
+      if (project !== undefined) throw new Error('--project may only be specified once');
+      const value = args[++index];
+      if (!value || value.startsWith('-')) throw new Error('--project requires a path');
+      project = value;
+    } else if (arg.startsWith('-') && arg !== '--enabled') {
+      throw new Error(`Unknown profile option: ${arg}`);
+    } else {
+      positionals.push(arg);
+    }
+  }
+
+  const root = resolve(project ?? process.cwd());
+  const [command, ...values] = positionals;
+  switch (command) {
+    case 'list':
+      if (values.length) throw new Error('Usage: aek profile list [--project <path>]');
+      out(await listTechnologyProfiles(root));
+      return;
+    case 'show': {
+      const [id] = values;
+      if (values.length !== 1 || !id) throw new Error('Usage: aek profile show <id> | --enabled [--project <path>]');
+      if (id === '--enabled') {
+        out(await getEnabledTechnologyProfiles(root, { requireProject: true }));
+        return;
+      }
+      const pack = (await loadTechnologyCatalog()).find(entry => entry.id === id);
+      if (!pack) throw new Error(`Unknown technology profile ID: ${id}`);
+      out(pack);
+      return;
+    }
+    case 'enable': {
+      if (!values.length || values.some(value => !value || value === '--enabled')) {
+        throw new Error('Usage: aek profile enable <id>... [--project <path>]');
+      }
+      const result = await enableTechnologyProfiles(root, values);
+      out({ ...result, next: 'Commit .ai-engineering/config.json to share the enabled profiles with your team.' });
+      return;
+    }
+    case undefined:
+      throw new Error('Usage: aek profile list | show | enable');
+    default:
+      throw new Error(`Unknown profile command: ${command}`);
+  }
+}
+
 export async function main(args:string[]):Promise<void>{
   const command=args[0]??'help';
+  if(command==='profile')return runProfileCommand(args.slice(1));
   const root=resolve(getOption(args,'--project',process.cwd())!);
   const positional=flags(args).slice(1);
   const dryRun=args.includes('--dry-run');

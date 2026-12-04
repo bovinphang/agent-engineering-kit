@@ -1,9 +1,17 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { execFile, execFileSync } from 'node:child_process';
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { loadTechnologyCatalog } from '../dist/packages/core/src/technology-profiles.js';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import * as profiles from '../dist/packages/core/src/technology-profiles.js';
+
+const { loadTechnologyCatalog } = profiles;
+const cliPath = fileURLToPath(new URL('../bin/ai-engineering.mjs', import.meta.url));
+const execFileAsync = promisify(execFile);
+const ids = ['typescript', 'c-cpp', 'android', 'ios', 'harmonyos'];
 
 const validEntry = { id: 'sample', name: '示例', summary: '示例技术栈' };
 
@@ -19,9 +27,7 @@ async function withCatalog(t, index, guide) {
 
 test('内置目录按固定顺序加载五份指南', async () => {
   const catalog = await loadTechnologyCatalog();
-  assert.deepEqual(catalog.map(pack => pack.id), [
-    'typescript', 'c-cpp', 'android', 'ios', 'harmonyos',
-  ]);
+  assert.deepEqual(catalog.map(pack => pack.id), ids);
 
   for (const pack of catalog) {
     assert.ok(pack.name.trim(), pack.id);
@@ -126,4 +132,182 @@ test('索引读取失败保留 I/O 诊断并报告资源', async t => {
     assert.equal(error.cause.path, indexPath);
     return true;
   });
+});
+
+function cli(root, ...args) {
+  return JSON.parse(execFileSync(process.execPath, [cliPath, ...args], {
+    cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
+  }));
+}
+
+function assertCliError(root, args, message) {
+  assert.throws(() => cli(root, ...args), { status: 1, stderr: message });
+}
+
+async function withProject(t, initialized = true) {
+  const root = await mkdtemp(join(tmpdir(), 'aek profile project '));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  if (initialized) cli(root, 'init');
+  return { root, configPath: join(root, '.ai-engineering', 'config.json') };
+}
+
+test('CLI 在未初始化时列出全部包并按精确 ID 展示完整指南', async t => {
+  const { root } = await withProject(t, false);
+  const catalog = await loadTechnologyCatalog();
+  const expectedList = catalog.map(({ id, name, summary }) => ({ id, name, summary, enabled: false }));
+  assert.deepEqual(cli(root, 'profile', 'list'), expectedList);
+  assert.deepEqual(cli(root, 'profile', 'show', 'android'), catalog.find(pack => pack.id === 'android'));
+  assertCliError(root, ['profile', 'show', 'Android'], /unknown technology profile ID.*Android/i);
+  assert.deepEqual(await readdir(root), []);
+});
+
+test('CLI 的已启用查询和启用命令在未初始化时提示 aek init', async t => {
+  const { root } = await withProject(t, false);
+  assertCliError(root, ['profile', 'show', '--enabled'], /aek init/);
+  assertCliError(root, ['profile', 'enable', 'android'], /aek init/);
+  assert.deepEqual(await readdir(root), []);
+});
+
+test('CLI 按启用顺序去重并保留旧配置的其他字段', async t => {
+  const { root, configPath } = await withProject(t);
+  const { technologyProfiles, ...legacyConfig } = JSON.parse(await readFile(configPath, 'utf8'));
+  assert.deepEqual(technologyProfiles, []);
+  const extendedConfig = { ...legacyConfig, extra: { values: ['保留', 1] } };
+  await writeFile(configPath, JSON.stringify(extendedConfig));
+  assert.deepEqual(cli(root, 'profile', 'show', '--enabled'), []);
+
+  const otherProject = await withProject(t, false);
+  const first = cli(otherProject.root, 'profile', '--project', root, 'enable', 'c-cpp', 'android', 'android');
+  assert.deepEqual(first.enabled, ['c-cpp', 'android']);
+  assert.equal(first.changed, true);
+  assert.match(first.next, /commit.*\.ai-engineering\/config\.json/i);
+  const second = cli(otherProject.root, 'profile', 'enable', 'ios', 'android', 'harmonyos', '--project', root);
+  const enabled = ['c-cpp', 'android', 'ios', 'harmonyos'];
+  assert.deepEqual(second.enabled, enabled);
+  assert.equal(second.changed, true);
+  assert.deepEqual(JSON.parse(await readFile(configPath, 'utf8')), {
+    ...extendedConfig, technologyProfiles: enabled,
+  });
+  const catalog = await loadTechnologyCatalog();
+  assert.deepEqual(cli(root, 'profile', 'show', '--enabled'), enabled.map(id => catalog.find(pack => pack.id === id)));
+  assert.deepEqual(cli(root, 'profile', 'list').map(({ id, enabled }) => [id, enabled]), [
+    ['typescript', false], ['c-cpp', true], ['android', true], ['ios', true], ['harmonyos', true],
+  ]);
+
+  const oldTime = new Date('2020-01-01T00:00:00Z');
+  await utimes(configPath, oldTime, oldTime);
+  const before = await readFile(configPath);
+  const repeated = cli(root, 'profile', 'enable', 'android', 'c-cpp', 'c-cpp');
+  assert.deepEqual(repeated.enabled, enabled);
+  assert.equal(repeated.changed, false);
+  assert.deepEqual(await readFile(configPath), before);
+  assert.equal((await stat(configPath)).mtimeMs, oldTime.getTime());
+});
+
+test('CLI 拒绝含未知 ID 的整批启用并保持配置字节', async t => {
+  const { root, configPath } = await withProject(t);
+  const before = await readFile(configPath);
+  assertCliError(root, ['profile', 'enable', 'ios', 'nonexistent'], /unknown technology profile ID.*nonexistent/i);
+  assert.deepEqual(await readFile(configPath), before);
+});
+
+test('CLI 拒绝不支持的 profile 命令、选项和参数组合', async t => {
+  const { root, configPath } = await withProject(t);
+  const before = await readFile(configPath);
+  const cases = [
+    [[], /usage.*profile/i],
+    [['unknown'], /unknown.*unknown/i],
+    [['list', 'android'], /usage.*profile list/i],
+    [['show'], /usage.*profile show/i],
+    [['show', 'android', 'ios'], /usage.*profile show/i],
+    [['show', '--enabled', 'android'], /usage.*profile show/i],
+    [['show', 'android', '--enabled'], /usage.*profile show/i],
+    [['show', '--enabled', '--enabled'], /usage.*profile show/i],
+    [['enable'], /usage.*profile enable/i],
+    [['enable', 'android', '--enabled'], /usage.*profile enable/i],
+    [['enable', '--bad-option', 'android'], /unknown.*--bad-option/i],
+    [['enable', '-x', 'android'], /unknown.*-x/i],
+    [['enable', 'android', '--project'], /--project.*path/i],
+    [['--project', '--enabled', 'show'], /--project.*path/i],
+    [['--project', root, 'enable', 'android', '--project', root], /--project.*once/i],
+  ];
+  for (const [args, error] of cases) assertCliError(root, ['profile', ...args], error);
+  assert.deepEqual(await readFile(configPath), before);
+});
+
+test('两个并发 CLI 进程启用不同包时保留两项', async t => {
+  const { root, configPath } = await withProject(t);
+  await Promise.all(['android', 'ios'].map(id =>
+    execFileAsync(process.execPath, [cliPath, 'profile', 'enable', id], { cwd: root }),
+  ));
+  const config = JSON.parse(await readFile(configPath, 'utf8'));
+  assert.deepEqual(config.technologyProfiles.sort(), ['android', 'ios']);
+});
+
+test('Core 默认兼容未初始化和旧配置并按配置顺序返回已启用包', async t => {
+  const { root, configPath } = await withProject(t, false);
+  assert.deepEqual(await profiles.getEnabledTechnologyProfiles(root), []);
+  await assert.rejects(profiles.getEnabledTechnologyProfiles(root, { requireProject: true }), /aek init/);
+  await mkdir(join(root, '.ai-engineering'));
+  assert.deepEqual(await profiles.getEnabledTechnologyProfiles(root), []);
+  await writeFile(configPath, '{}');
+  assert.deepEqual(await profiles.getEnabledTechnologyProfiles(root), []);
+  await writeFile(configPath, JSON.stringify({ technologyProfiles: ['ios', 'android'] }));
+  assert.deepEqual((await profiles.getEnabledTechnologyProfiles(root)).map(pack => pack.id), ['ios', 'android']);
+});
+
+test('Core 明确报告配置语法、字段类型和未知 ID 错误', async t => {
+  const { root, configPath } = await withProject(t);
+  for (const [data, message] of [
+    ['{', /parse.*config\.json/i],
+    ['null', /config.*object/i],
+    ['{"technologyProfiles":null}', /technologyProfiles.*array of strings/i],
+    ['{"technologyProfiles":"android"}', /technologyProfiles.*array of strings/i],
+    ['{"technologyProfiles":[1]}', /technologyProfiles.*array of strings/i],
+    ['{"technologyProfiles":["ios","missing-id"]}', /unknown technology profile ID.*missing-id/i],
+  ]) {
+    await writeFile(configPath, data);
+    await assert.rejects(profiles.getEnabledTechnologyProfiles(root), { message });
+    await assert.rejects(profiles.enableTechnologyProfiles(root, ['android']), { message });
+    assert.equal(await readFile(configPath, 'utf8'), data);
+  }
+});
+
+test('CLI 拒绝 .ai-engineering 目录链接并保持外部目标完整', async t => {
+  const { root } = await withProject(t, false);
+  const target = await withProject(t);
+  const targetDir = join(target.root, '.ai-engineering');
+  const before = await readFile(target.configPath);
+  const targetEntries = await readdir(targetDir);
+  await symlink(targetDir, join(root, '.ai-engineering'), process.platform === 'win32' ? 'junction' : 'dir');
+  const error = /unsafe.*\.ai-engineering/i;
+  assertCliError(root, ['profile', 'enable', 'android'], error);
+  assertCliError(root, ['profile', 'list'], error);
+  assert.deepEqual(await readFile(target.configPath), before);
+  assert.deepEqual(await readdir(targetDir), targetEntries);
+});
+
+test('CLI 拒绝配置文件符号链接并保持外部内容', { skip: process.platform === 'win32' }, async t => {
+  const { root, configPath } = await withProject(t, false);
+  const target = await withProject(t);
+  const before = await readFile(target.configPath);
+  await mkdir(join(root, '.ai-engineering'));
+  await symlink(target.configPath, configPath);
+  const error = /unsafe.*config\.json/i;
+  assertCliError(root, ['profile', 'enable', 'android'], error);
+  assertCliError(root, ['profile', 'show', '--enabled'], error);
+  assert.deepEqual(await readFile(target.configPath), before);
+});
+
+test('CLI 拒绝 .ai-engineering 普通文件和 config.json 目录', async t => {
+  const { root, configPath } = await withProject(t, false);
+  const projectDir = join(root, '.ai-engineering');
+  await writeFile(projectDir, '保留');
+  assertCliError(root, ['profile', 'enable', 'android'], /unsafe.*\.ai-engineering/i);
+  assert.equal(await readFile(projectDir, 'utf8'), '保留');
+  await rm(projectDir);
+  await mkdir(configPath, { recursive: true });
+  assertCliError(root, ['profile', 'enable', 'android'], /unsafe.*config\.json/i);
+  assertCliError(root, ['profile', 'show', '--enabled'], /unsafe.*config\.json/i);
+  assert.deepEqual(await readdir(projectDir), ['config.json']);
 });
