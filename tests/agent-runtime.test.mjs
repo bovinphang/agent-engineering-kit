@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, readFile, writeFile, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { initProject, startRun, advance, verifyTasks, getStatus, canDeliver } from '../dist/packages/core/src/engine.js';
+import { initProject, startRun, advance, verifyTasks, getStatus, canDeliver, approve } from '../dist/packages/core/src/engine.js';
 import { enableTechnologyProfiles } from '../dist/packages/core/src/technology-profiles.js';
 import { agentInvocation, runAgentStage, runIndependentReview, detectHost } from '../dist/packages/agents/src/runtime.js';
 
@@ -13,6 +13,11 @@ const spec='# Spec\n\n## FR-001 Create\n\nAC-FR-001-01: Must be verifiable.\n';
 const contract={schema_version:'1.0',id:'TASK-001',name:'Feature',requirements:['FR-001'],acceptance_criteria:['AC-FR-001-01'],depends_on:[],allowed_paths:['app.js'],verification:{commands:[['node','--check','app.js']]},implementer:{id:'coder','context_id':'code-session'}};
 const profileGroups=[['typescript','c-cpp','android'],['ios','harmonyos']];
 const reviewOutput=JSON.stringify({type:'result',result:JSON.stringify({task_id:'TASK-001',summary:'Checked the code and contract',findings:[],verdict:'pass'})});
+const profileConfig='.ai-engineering/config.json';
+function commitProfileConfig(root){
+ execFileSync('git',['add','-f',profileConfig],{cwd:root});
+ execFileSync('git',['commit','-qm','Update profile config'],{cwd:root});
+}
 async function makeGit(root,profileIds=[]){
  execFileSync('git',['init','-q'],{cwd:root});
  execFileSync('git',['config','user.email','tests@example.invalid'],{cwd:root});
@@ -157,6 +162,78 @@ test('independent review executes in isolated Git worktree and imports JSON find
  const snapshot=JSON.parse(await readFile(join(root,result.transcriptPath),'utf8'));
  assert.equal(snapshot.status,'completed');
  assert.ok(snapshot.contextId);
+});
+
+test('committed profile changes require a new independent review and preserve verification evidence',async()=>{
+ const root=await readyReview(['typescript']);
+ const original=await fakeAgent(await temp(),reviewOutput,0,await checkProfilesInPrompt(['typescript'],['android']));
+ await runIndependentReview(root,'cursor',{binary:process.execPath,binaryArgs:[original],allowExec:true});
+ const initial=(await getStatus(root)).evidence;
+ await enableTechnologyProfiles(root,['android']);
+ commitProfileConfig(root);
+ await assert.rejects(advance(root),/independent review.*stale/i);
+ const updated=await fakeAgent(await temp(),reviewOutput,0,await checkProfilesInPrompt(['typescript','android']));
+ await runIndependentReview(root,'cursor',{binary:process.execPath,binaryArgs:[updated],allowExec:true});
+ await advance(root);
+ assert.equal((await getStatus(root)).currentStage,'deliver');
+ assert.deepEqual((await getStatus(root)).evidence,initial);
+});
+
+test('profile reordering during delivery returns the run to independent review',async()=>{
+ const root=await readyReview(['typescript','android']);
+ const original=await fakeAgent(await temp(),reviewOutput,0,await checkProfilesInPrompt(['typescript','android']));
+ await runIndependentReview(root,'cursor',{binary:process.execPath,binaryArgs:[original],allowExec:true});
+ await advance(root);
+ await approve(root,'deliver','human');
+ const configPath=join(root,profileConfig);
+ const config=JSON.parse(await readFile(configPath,'utf8'));
+ await writeFile(configPath,JSON.stringify({...config,technologyProfiles:['android','typescript']}));
+ commitProfileConfig(root);
+ const delivery=await canDeliver(root);
+ assert.equal(delivery.ok,false);
+ assert.match(delivery.reasons.join('\n'),/independent review.*stale/i);
+ const reopened=await getStatus(root);
+ assert.equal(reopened.currentStage,'review');
+ assert.equal(reopened.stageStatus.deliver,'stale');
+ assert.equal(reopened.approvals.some(approval=>approval.stage==='deliver'),false);
+ const updated=await fakeAgent(await temp(),reviewOutput,0,await checkProfilesInPrompt(['android','typescript']));
+ await runIndependentReview(root,'cursor',{binary:process.execPath,binaryArgs:[updated],allowExec:true});
+ await advance(root);
+ await writeFile(join(root,'docs/09-delivery/acceptance.md'),'Accepted');
+ assert.deepEqual(await canDeliver(root),{ok:true,reasons:[]});
+ await advance(root);
+ assert.equal((await getStatus(root)).currentStage,'learn');
+});
+
+test('equivalent profile selections keep existing independent reviews valid',async()=>{
+ for(const selection of [undefined,[],['typescript','android']]){
+  const profiles=selection??[];
+  const root=await readyReview(profiles);
+  const agent=await fakeAgent(await temp(),reviewOutput,0,await checkProfilesInPrompt(profiles));
+  await runIndependentReview(root,'cursor',{binary:process.execPath,binaryArgs:[agent],allowExec:true});
+  const configPath=join(root,profileConfig);
+  const config=JSON.parse(await readFile(configPath,'utf8'));
+  await writeFile(configPath,JSON.stringify({...config,customRules:['Updated unrelated configuration'],technologyProfiles:selection?.concat(profiles)}));
+  commitProfileConfig(root);
+  await advance(root);
+  assert.equal((await getStatus(root)).currentStage,'deliver');
+ }
+});
+
+test('independent review rejects a result when the project HEAD moves during the subprocess',async()=>{
+ const root=await readyReview(['typescript']);
+ const script=await fakeAgent(await temp(),reviewOutput,0,`
+  const {execFileSync}=await import('node:child_process');
+  execFileSync('git',['commit','--allow-empty','-qm','Concurrent project commit'],{cwd:${JSON.stringify(root)}});
+ `);
+ await assert.rejects(runIndependentReview(root,'cursor',{
+  binary:process.execPath,binaryArgs:[script],allowExec:true,
+ }),/HEAD changed.*rerun.*review/i);
+ assert.equal((await getStatus(root)).reviews.length,0);
+ const agent=await fakeAgent(await temp(),reviewOutput,0,await checkProfilesInPrompt(['typescript']));
+ await runIndependentReview(root,'cursor',{binary:process.execPath,binaryArgs:[agent],allowExec:true});
+ await advance(root);
+ assert.equal((await getStatus(root)).currentStage,'deliver');
 });
 
 test('independent review rejects malformed or unresolved high issues; no imported pass',async()=>{

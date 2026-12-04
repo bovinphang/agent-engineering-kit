@@ -3,9 +3,9 @@ import { execFileSync, spawn } from 'node:child_process';
 import { createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { basename, join, resolve } from 'node:path';
 import { exists, listJsonFiles, now, pathOf, readJson, readTextOrEmpty, sha256, withLock, writeAtomic } from './io.js';
+import { parseTechnologyProfileConfig, profileConfigPath as CONFIG } from './technology-profiles.js';
 import { auditPaths, validateContracts, validateSpec } from './validation.js';
 export const STAGES = ['requirements', 'spec', 'design', 'plan', 'implement', 'verify', 'review', 'deliver', 'learn'];
-const CONFIG = '.ai-engineering/config.json';
 const STATE = '.ai-engineering/state.json';
 const PROJECT_DIRS = ['.ai-engineering/evidence', '.ai-engineering/prompts', 'docs/01-requirements', 'docs/02-product-design', 'docs/03-architecture', 'docs/04-database', 'docs/05-api', 'docs/06-tasks/contracts', 'docs/07-verification', 'docs/08-reviews', 'docs/09-delivery', 'docs/10-feedback'];
 const artifactPaths = { requirements: 'docs/01-requirements/analysis.md', spec: 'docs/01-requirements/spec.md', design: 'docs/03-architecture/design.md', deliver: 'docs/09-delivery/acceptance.md', learn: 'docs/10-feedback/lessons.md' };
@@ -116,6 +116,8 @@ export async function getStatus(root) {
         const s = await loadState(root);
         if (await refreshStaleness(root, s))
             await store(root, s, 'upstream_changed_invalidated');
+        else if (refreshReviewProfileStaleness(root, s))
+            await store(root, s, 'review_profiles_changed_invalidated');
         return s;
     });
 }
@@ -170,21 +172,51 @@ const gitSha = (root) => {
 function allowPostVerificationDocument(file) {
     return file.startsWith('.ai-engineering/') || file.startsWith('docs/09-delivery/') || file.startsWith('docs/10-feedback/');
 }
-function sourceTreeHash(root) {
-    const entries = git(root, ['ls-tree', '-r', '-z', 'HEAD']).split('\0').filter(Boolean)
+function sourceTreeHash(root, commit = 'HEAD') {
+    const entries = git(root, ['ls-tree', '-r', '-z', commit]).split('\0').filter(Boolean)
         .filter(line => !allowPostVerificationDocument(line.split('\t').slice(1).join('\t')));
     return sha256(entries.join('\0'));
 }
-function isAncestor(root, commit) {
+function isAncestor(root, commit, head = 'HEAD') {
     if (!/^[a-f0-9]{40}$/.test(commit))
         return false;
     try {
-        execFileSync('git', ['merge-base', '--is-ancestor', commit, 'HEAD'], { cwd: root, stdio: 'ignore', timeout: 10000 });
+        execFileSync('git', ['merge-base', '--is-ancestor', commit, head], { cwd: root, stdio: 'ignore', timeout: 10000 });
         return true;
     }
     catch {
         return false;
     }
+}
+function reviewProfilesMatch(root, head) {
+    const selections = new Map();
+    function selection(commit) {
+        const cached = selections.get(commit);
+        if (cached !== undefined)
+            return cached;
+        const entry = git(root, ['ls-tree', commit, '--', CONFIG]);
+        const path = `${commit}:${CONFIG}`;
+        if (entry && !/^100(?:644|755) blob /.test(entry))
+            throw new Error(`Unsafe project configuration path (expected a regular file): ${path}`);
+        const ids = entry ? parseTechnologyProfileConfig(git(root, ['show', path]), path).ids : [];
+        const ordered = JSON.stringify(ids);
+        selections.set(commit, ordered);
+        return ordered;
+    }
+    return commit => commit === head || selection(commit) === selection(head);
+}
+function refreshReviewProfileStaleness(root, s) {
+    if (s.currentStage !== 'deliver' || !s.reviews.length)
+        return false;
+    const head = gitSha(root);
+    const profilesMatch = reviewProfilesMatch(root, head);
+    if (!s.reviews.some(r => r.commitSha !== head && isAncestor(root, r.commitSha, head) && !profilesMatch(r.commitSha)))
+        return false;
+    s.currentStage = 'review';
+    s.stageStatus.review = 'active';
+    s.stageStatus.deliver = 'stale';
+    s.approvals = s.approvals.filter(approval => approval.stage !== 'deliver');
+    return true;
 }
 function dirtyPaths(root) {
     return git(root, ['status', '--porcelain=v1', '-z', '-uall']).split('\0')
@@ -319,7 +351,7 @@ export async function verifyTasks(root, options = {}) {
     }
     return { passed: results.every(x => x.exitCode === 0), results };
 }
-export async function submitReview(root, review) {
+export async function submitReview(root, review, expectedCommitSha) {
     const tasks = await loadContracts(root);
     const task = tasks.find(t => t.id === review.task_id);
     if (!task)
@@ -330,20 +362,28 @@ export async function submitReview(root, review) {
         throw new Error('Unresolved high/critical review finding');
     if (!['new-session', 'external-agent', 'ci'].includes(review.source))
         throw new Error('Review must declare an independent external context');
-    const s = await getStatus(root);
-    if (s.currentStage !== 'review')
-        throw new Error('Review is only accepted in review stage');
-    await checkVerification(root, s);
-    const data = { taskId: task.id, reviewerId: review.reviewer_id, contextId: review.context_id, source: review.source, findings: review.findings, commitSha: gitSha(root), sourceTreeHash: sourceTreeHash(root), at: now() };
-    await update(root, 'review_submitted', async (state) => { state.reviews = state.reviews.filter(x => x.taskId !== data.taskId); state.reviews.push(data); });
-    return data;
+    await getStatus(root);
+    return update(root, 'review_submitted', async (state) => {
+        if (state.currentStage !== 'review')
+            throw new Error('Review is only accepted in review stage');
+        await checkVerification(root, state);
+        const commitSha = gitSha(root);
+        if (expectedCommitSha !== undefined && commitSha !== expectedCommitSha)
+            throw new Error('Project HEAD changed during independent review; rerun the review for the current commit');
+        const data = { taskId: task.id, reviewerId: review.reviewer_id, contextId: review.context_id, source: review.source, findings: review.findings, commitSha, sourceTreeHash: sourceTreeHash(root, commitSha), at: now() };
+        state.reviews = state.reviews.filter(x => x.taskId !== data.taskId);
+        state.reviews.push(data);
+        return data;
+    });
 }
 async function checkReviews(root, s) {
     await checkVerification(root, s);
     const tasks = await loadContracts(root);
-    const codeHash = sourceTreeHash(root);
+    const head = gitSha(root);
+    const codeHash = sourceTreeHash(root, head);
+    const profilesMatch = reviewProfilesMatch(root, head);
     for (const task of tasks) {
-        const review = s.reviews.find(r => r.taskId === task.id && isAncestor(root, r.commitSha) && r.sourceTreeHash === codeHash && r.reviewerId !== task.implementer.id && r.contextId !== task.implementer.context_id && !r.findings.some(f => ['critical', 'high'].includes(f.severity.toLowerCase()) && f.status !== 'closed'));
+        const review = s.reviews.find(r => r.taskId === task.id && r.sourceTreeHash === codeHash && r.reviewerId !== task.implementer.id && r.contextId !== task.implementer.context_id && !r.findings.some(f => ['critical', 'high'].includes(f.severity.toLowerCase()) && f.status !== 'closed') && isAncestor(root, r.commitSha, head) && profilesMatch(r.commitSha));
         if (!review)
             throw new Error(`Independent review missing or stale for ${task.id}`);
     }

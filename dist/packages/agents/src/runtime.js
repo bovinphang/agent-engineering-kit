@@ -269,19 +269,20 @@ export async function runIndependentReview(root, agent, options = {}) {
         throw new Error(`Review can run only in review stage; current: ${state.currentStage}`);
     if (git(root, ['status', '--porcelain', '-uall']).trim())
         throw new Error('Reviewer requires a committed, clean source tree');
-    const contracts = await loadContracts(root);
-    if (!contracts.length)
-        throw new Error('No task contracts to review');
     const worktree = await freshReviewWorkspace(root);
     const contextId = randomUUID(), sessionId = randomUUID();
     const reviewerId = `${agent}-reviewer-${sessionId}`;
     const transcriptPath = `.ai-engineering/agent-runs/review-${sessionId}.json`;
     const sessions = [];
     try {
+        const reviewCommit = git(worktree.dir, ['rev-parse', 'HEAD']);
+        const contracts = await loadContracts(worktree.dir);
+        if (!contracts.length)
+            throw new Error('No task contracts to review');
         const profileContext = await technologyProfileContext(worktree.dir);
         for (const task of contracts) {
-            let diff = git(root, ['show', '--format=', '--no-ext-diff', 'HEAD']).slice(0, 64000);
-            let spec = (await readTextOrEmpty(pathOf(root, 'docs/01-requirements/spec.md'))).slice(0, 30000);
+            let diff = git(worktree.dir, ['show', '--format=', '--no-ext-diff', reviewCommit]).slice(0, 64000);
+            let spec = (await readTextOrEmpty(pathOf(worktree.dir, 'docs/01-requirements/spec.md'))).slice(0, 30000);
             const evidence = state.evidence.filter(e => e.taskId === task.id).map(e => ({ command: e.command, exitCode: e.exitCode, commitSha: e.commitSha, logPath: e.logPath }));
             const intro = `You are an independent read-only reviewer in a fresh isolated Git worktree, not the implementer.\n` +
                 `Inspect the actual source files and commit diff, not author claims. Task: ${task.id}\nContract: ${JSON.stringify(task)}${profileContext}\n`;
@@ -309,27 +310,26 @@ export async function runIndependentReview(root, agent, options = {}) {
             }
             inv.args[inv.args.length - 1] = brief(spec, diff);
             const startedAt = now(), r = await runProcess(inv, worktree.dir, options);
-            let review;
             let error = '';
             try {
                 if (r.exitCode !== 0 || r.truncated || r.timedOut)
                     throw new Error(`Reviewer process failed: exit=${r.exitCode}`);
-                if (git(worktree.dir, ['status', '--porcelain', '-uall']).trim())
+                if (git(worktree.dir, ['rev-parse', 'HEAD']) !== reviewCommit || git(worktree.dir, ['status', '--porcelain', '-uall']).trim())
                     throw new Error('Independent reviewer modified its read-only worktree; review rejected');
-                review = parseReview(parseFinal(agent, r.stdout), task.id);
+                const review = parseReview(parseFinal(agent, r.stdout), task.id);
+                // A passing model answer is never enough without the prior signed test evidence.
+                await submitReview(root, { reviewer_id: reviewerId, context_id: contextId, task_id: task.id, findings: review.findings, source: 'external-agent' }, reviewCommit);
             }
             catch (e) {
                 error = e.message;
             }
             sessions.push({ taskId: task.id, startedAt, finishedAt: now(), exitCode: r.exitCode, stdout: r.stdout, stderr: r.stderr, error });
-            if (!review) {
-                await safeLog(root, transcriptPath, { status: 'failed', agent, reviewerId, contextId, sessions });
+            if (error) {
+                await safeLog(root, transcriptPath, { status: 'failed', agent, reviewerId, contextId, gitSha: reviewCommit, sessions });
                 throw new Error(error);
             }
-            // A passing model answer is never enough without the prior signed test evidence.
-            await submitReview(root, { reviewer_id: reviewerId, context_id: contextId, task_id: task.id, findings: review.findings, source: 'external-agent' });
         }
-        await safeLog(root, transcriptPath, { status: 'completed', agent, reviewerId, contextId, gitSha: git(root, ['rev-parse', 'HEAD']), sessions });
+        await safeLog(root, transcriptPath, { status: 'completed', agent, reviewerId, contextId, gitSha: reviewCommit, sessions });
         return { passed: true, tasks: contracts.map(t => t.id), transcriptPath, agent };
     }
     finally {

@@ -92,6 +92,8 @@ aek profile show --enabled
 
 每个项目显式选择需要的包。上例先启用 Android，再启用 C/C++。把 `.ai-engineering/config.json` 提交到 Git，让团队成员和读取待审提交的独立审查使用同一组指南。阶段 Agent 会自动读取已启用的指南。使用已安装的旧版 Skill 手动规划、实现或审查时，可直接运行 `aek profile show --enabled` 并参照任务涉及模块的指南。
 
+提交启用包或启用顺序的变更后，请重新执行独立审查再推进；交付阶段会回到审查，regulated 项目需要在复审后重新获得交付批准。
+
 如需更新已安装的 Skill 文件，先用 `aek uninstall <agent> --dry-run` 查看将删除的文件并审查自定义内容。按第 5 节处理冲突，再执行 `aek uninstall <agent>` 和 `aek install <agent>`。
 
 将项目实际用到的验证命令写入任务契约的 `verification.commands`。每条命令使用参数数组，CLI 在项目根目录直接执行。审阅这些命令并确认可以执行后，运行 `aek verify --allow-exec`。可选的 `verification.timeout_ms` 是每条命令的超时毫秒数，取值为 `1` 到 `900000` 的整数，省略时为 `30000`。

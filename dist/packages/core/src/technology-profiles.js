@@ -1,10 +1,10 @@
 import { lstat, readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { pathOf, readJson, withLock, writeAtomic } from './io.js';
+import { pathOf, withLock, writeAtomic } from './io.js';
 const bundledTechnologyProfilesDirectory = fileURLToPath(new URL('../../../../profiles/technology/', import.meta.url));
 const maxGuideBytes = 8192;
-const profileConfigPath = '.ai-engineering/config.json';
+export const profileConfigPath = '.ai-engineering/config.json';
 export async function listTechnologyProfiles(root) {
     const catalog = await loadTechnologyCatalog();
     const project = await readProfileConfig(pathOf(root, profileConfigPath));
@@ -72,16 +72,24 @@ async function hasSafeProfileConfig(path) {
 async function readProfileConfig(path) {
     if (!(await hasSafeProfileConfig(path)))
         return undefined;
-    let data;
+    let text;
     try {
-        data = await readJson(path);
+        text = await readFile(path, 'utf8');
     }
     catch (cause) {
         if (cause.code === 'ENOENT')
             return undefined;
-        if (cause instanceof SyntaxError)
-            throw new Error(`Cannot parse project configuration JSON: ${path}`, { cause });
         throw cause;
+    }
+    return parseTechnologyProfileConfig(text, path);
+}
+export function parseTechnologyProfileConfig(text, path) {
+    let data;
+    try {
+        data = JSON.parse(text);
+    }
+    catch (cause) {
+        throw new Error(`Cannot parse project configuration JSON: ${path}`, { cause });
     }
     if (typeof data !== 'object' || data === null || Array.isArray(data)) {
         throw new Error(`Project configuration must be an object: ${path}`);
