@@ -34,8 +34,9 @@ node <临时目录>/package/bin/ai-engineering.mjs profile show --enabled
 
 1. 为每个样例创建独立 Git 仓库，准备对应工具链与最小工程。把依赖目录、本机配置和构建输出加入项目自身的忽略规则。运行 `aek init --kind feature`、`aek profile enable <id>`，提交样例基线、`.ai-engineering/config.json` 和初始化生成的 `.ai-engineering/.gitignore`。
 2. 运行 `aek start "验证技术栈样例" --mode feature`，依次编写 `docs/01-requirements/analysis.md`、`docs/01-requirements/spec.md` 和 `docs/03-architecture/design.md`，每完成一项运行 `aek advance`。Spec 使用 `## FR-001 样例通过验证` 和 `AC-FR-001-01: 样例构建成功且断言通过。`。
-3. 复制 AEK 发行目录中的 `templates/contracts/task-contract.json` 至 `docs/06-tasks/contracts/TASK-001.json`。引用上述 FR 和 AC，将 `allowed_paths` 设为实际修改的样例源码与测试范围，并把下文的参数数组按顺序写入 `verification.commands`。运行 `aek contract-check` 和 `aek advance`，提交批准的契约和源码、测试改动，再运行 `aek advance` 进入验证。
-4. 在干净工作区运行 `aek verify --allow-exec`，查看日志和构建产物，再运行 `aek advance`。四套实测样例均进入 `review`。下文的日志相对于各自样例根目录，取自 `.ai-engineering/state.json` 中的命令证据。每次复测产生新的日志文件名。四套实测样例的任务契约均为每条命令配置了 600000 毫秒的超时。
+3. 复制 AEK 发行目录中的 `templates/contracts/task-contract.json` 至 `docs/06-tasks/contracts/TASK-001.json`。引用上述 FR 和 AC，将 `allowed_paths` 设为实际修改的样例源码与测试范围，并把下文的参数数组按顺序写入 `verification.commands`。运行 `aek contract-check` 和 `aek advance`，将分析、规格、设计和批准的契约单独提交。
+4. 再单独提交样例的源码或测试改动，确保最后一笔提交只包含 `allowed_paths` 内的文件。验证器以 `HEAD` 的提交差异审计改动范围。运行 `aek advance` 进入验证。
+5. 在干净工作区运行 `aek verify --allow-exec`，查看日志和构建产物，再运行 `aek advance`。四套实测样例均进入 `review`。本次只有 Android 签名验证使用 600000 毫秒的超时，其余三套按默认 30000 毫秒运行。复测可按工具链实际耗时设置 `verification.timeout_ms`。下文的日志相对于各自样例根目录，取自 `.ai-engineering/state.json` 中的命令证据。每次复测产生新的日志文件名。
 
 ## TypeScript
 
