@@ -46,36 +46,36 @@ test('自定义目录接受恰好 8192 字节的指南', async t => {
 test('索引解析失败时报告索引资源', async t => {
   const directory = await withCatalog(t, []);
   await writeFile(join(directory, 'index.json'), '[');
-  await assert.rejects(loadTechnologyCatalog(directory), /index\.json/);
+  await assert.rejects(loadTechnologyCatalog(directory), { message: /^Cannot read technology profile index: .*[/\\]index\.json$/ });
 });
 
 const invalidIndexes = [
-  ['索引顶层不是数组', validEntry, /index\.json/],
-  ['索引条目不是对象', [null], /index\.json/],
-  ['索引条目缺少 ID', [{ name: '示例', summary: '示例技术栈' }], /index\.json/],
-  ['索引条目缺少名称', [{ id: 'sample', summary: '示例技术栈' }], /sample/],
-  ['索引条目名称只有空白', [{ ...validEntry, name: ' \t ' }], /sample/],
-  ['索引条目摘要不是字符串', [{ ...validEntry, summary: 123 }], /sample/],
-  ['索引出现重复 ID', [validEntry, validEntry], /sample/],
-  ['索引拒绝正斜杠 ID', [{ ...validEntry, id: 'nested/sample' }], /index\.json/],
-  ['索引拒绝反斜杠 ID', [{ ...validEntry, id: 'nested\\sample' }], /index\.json/],
-  ['索引拒绝大写 ID', [{ ...validEntry, id: 'Sample' }], /index\.json/],
+  ['索引顶层不是数组', validEntry, /^Technology profile index must be an array: .*[/\\]index\.json$/],
+  ['索引条目不是对象', [null], /^Invalid technology profile entry: .*[/\\]index\.json entry 1$/],
+  ['索引条目缺少 ID', [{ name: '示例', summary: '示例技术栈' }], /^Invalid technology profile ID: .*[/\\]index\.json entry 1$/],
+  ['索引条目缺少名称', [{ id: 'sample', summary: '示例技术栈' }], /^Technology profile "sample" needs a nonempty name and summary: .*[/\\]index\.json entry 1$/],
+  ['索引条目名称只有空白', [{ ...validEntry, name: ' \t ' }], /^Technology profile "sample" needs a nonempty name and summary: .*[/\\]index\.json entry 1$/],
+  ['索引条目摘要不是字符串', [{ ...validEntry, summary: 123 }], /^Technology profile "sample" needs a nonempty name and summary: .*[/\\]index\.json entry 1$/],
+  ['索引出现重复 ID', [validEntry, validEntry], /^Duplicate technology profile ID "sample": .*[/\\]index\.json entry 2$/],
+  ['索引拒绝正斜杠 ID', [{ ...validEntry, id: 'nested/sample' }], /^Invalid technology profile ID: .*[/\\]index\.json entry 1$/],
+  ['索引拒绝反斜杠 ID', [{ ...validEntry, id: 'nested\\sample' }], /^Invalid technology profile ID: .*[/\\]index\.json entry 1$/],
+  ['索引拒绝大写 ID', [{ ...validEntry, id: 'Sample' }], /^Invalid technology profile ID: .*[/\\]index\.json entry 1$/],
 ];
 
-for (const [description, index, error] of invalidIndexes) {
+for (const [description, index, message] of invalidIndexes) {
   test(description, async t => {
-    const directory = await withCatalog(t, index);
-    await assert.rejects(loadTechnologyCatalog(directory), error);
+    const directory = await withCatalog(t, index, '# 有效指南');
+    await assert.rejects(loadTechnologyCatalog(directory), { message });
   });
 }
 
-for (const [description, guide] of [
-  ['指南文件缺失', undefined],
-  ['指南只含空白', ' \n\t'],
-  ['指南超出 8192 UTF-8 字节', '栈'.repeat(2731)],
+for (const [description, guide, error] of [
+  ['指南文件缺失', undefined, { code: 'ENOENT', path: /[/\\]sample\.md$/ }],
+  ['指南只含空白', ' \n\t', { message: /^Technology profile guide is empty: .*[/\\]sample\.md$/ }],
+  ['指南超出 8192 UTF-8 字节', '栈'.repeat(2731), { message: /^Technology profile guide exceeds 8192 UTF-8 bytes: .*[/\\]sample\.md$/ }],
 ]) {
   test(description, async t => {
     const directory = await withCatalog(t, [validEntry], guide);
-    await assert.rejects(loadTechnologyCatalog(directory), /sample/);
+    await assert.rejects(loadTechnologyCatalog(directory), error);
   });
 }
