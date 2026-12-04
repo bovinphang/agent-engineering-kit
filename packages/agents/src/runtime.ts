@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { STAGES, addQuestion, getStatus, loadContracts, submitReview, type Stage } from '../../core/src/engine.js';
 import { exists, now, pathOf, readTextOrEmpty, sha256, writeAtomic } from '../../core/src/io.js';
+import { getEnabledTechnologyProfiles } from '../../core/src/technology-profiles.js';
 
 export type CliAgent = 'codex'|'claude'|'cursor';
 export interface AgentOptions {
@@ -23,6 +24,7 @@ const rootOfPackage=resolve(dirname(fileURLToPath(import.meta.url)),'../../../..
 const binaries:Record<CliAgent,string>={codex:'codex',claude:'claude',cursor:'cursor-agent'};
 const stageFiles:Record<Stage,string>=Object.fromEntries(STAGES.map((s,i)=>[s,`${String(i+1).padStart(2,'0')}-${s==='implement'?'build':s==='deliver'?'ship':s}.md`])) as Record<Stage,string>;
 const stageArtifacts:Partial<Record<Stage,string>>={requirements:'docs/01-requirements/analysis.md',spec:'docs/01-requirements/spec.md',design:'docs/03-architecture/design.md',deliver:'docs/09-delivery/acceptance.md',learn:'docs/10-feedback/lessons.md'};
+const windowsCommandLineLimit=32000;
 
 /** Shell-free, provider-specific invocation. A stage runner may write only after explicit approval. */
 export function agentInvocation(agent:CliAgent,prompt:string,writes:boolean):AgentInvocation{
@@ -101,6 +103,12 @@ function parseFinal(agent:CliAgent,stdout:string):string{
   if(typeof obj.result!=='string')throw new Error(`${agent} response missing result string`);
   return obj.result;
 }
+async function technologyProfileContext(root:string):Promise<string>{
+ const packs=await getEnabledTechnologyProfiles(root);
+ if(!packs.length)return '';
+ const guides=packs.map(({id,guide})=>`### Profile: ${id}\n${guide.trim()}`);
+ return `\n\n## Technology Profiles\nApply the relevant guidance to each module alongside project rules and decisions approved by the user.\n${guides.join('\n\n')}`;
+}
 async function promptForStage(root:string,stage:Stage,goal:string):Promise<string>{
  const promptPath=pathOf(root,'.ai-engineering/prompts/stages',stageFiles[stage]);
  const prompt=await readTextOrEmpty(promptPath)||await readTextOrEmpty(join(rootOfPackage,'prompts/stages',stageFiles[stage]));
@@ -110,7 +118,8 @@ async function promptForStage(root:string,stage:Stage,goal:string):Promise<strin
  const answered=status.questions.filter(x=>x.answer).map(q=>`${q.id}=${q.answer}: ${q.options.find(o=>o.id===q.answer)?.label}`);
  const pending=status.questions.filter(x=>x.blocking&&!x.answer).map(q=>q.id);
  if(pending.length)throw new Error(`Blocking decisions unresolved: ${pending.join(', ')}`);
- return `${system}\n\n${prompt}\n\n## Current AEK run\nGoal: ${goal}\nStage: ${stage}\nApproved decisions: ${answered.join('; ')||'(none)'}\nProject root is the current working directory. Read existing project docs and source before making changes. Do not edit .ai-engineering/state.json or bypass the stages. Do not call aek advance; the supervisor will validate and advance independently. Do not deploy, publish, send external messages, or perform irreversible actions.\nIf a key business rule remains uncertain, do not assume it: return JSON final answer in the form {"summary":"...","questions":[{"id":"DEC-001","question":"...","blocking":true,"options":[{"id":"A","label":"...","reason":"..."},{"id":"B","label":"...","reason":"..."}]}]}; questions may be empty. The supervisor records these and pauses for a human decision.\n`;
+ const profileContext=await technologyProfileContext(root);
+ return `${system}\n\n${prompt}\n\n## Current AEK run\nGoal: ${goal}\nStage: ${stage}\nApproved decisions: ${answered.join('; ')||'(none)'}\nProject root is the current working directory. Read existing project docs and source before making changes. Do not edit .ai-engineering/state.json or bypass the stages. Do not call aek advance; the supervisor will validate and advance independently. Do not deploy, publish, send external messages, or perform irreversible actions.\nIf a key business rule remains uncertain, do not assume it: return JSON final answer in the form {"summary":"...","questions":[{"id":"DEC-001","question":"...","blocking":true,"options":[{"id":"A","label":"...","reason":"..."},{"id":"B","label":"...","reason":"..."}]}]}; questions may be empty. The supervisor records these and pauses for a human decision.\n`+profileContext;
 }
 export async function detectHost(agent:CliAgent,options:{binary?:string}={}):Promise<{agent:CliAgent;available:boolean;version:string;binary:string}>{
  const binary=options.binary??binaries[agent];
@@ -190,19 +199,36 @@ export async function runIndependentReview(root:string,agent:CliAgent,options:Ag
  const transcriptPath=`.ai-engineering/agent-runs/review-${sessionId}.json`;
  const sessions:unknown[]=[];
  try {
+  const profileContext=await technologyProfileContext(worktree.dir);
   for(const task of contracts){
-   const diff=git(root,['show','--format=','--no-ext-diff','HEAD']).slice(0,64000);
-   const spec=(await readTextOrEmpty(pathOf(root,'docs/01-requirements/spec.md'))).slice(0,30000);
+   let diff=git(root,['show','--format=','--no-ext-diff','HEAD']).slice(0,64000);
+   let spec=(await readTextOrEmpty(pathOf(root,'docs/01-requirements/spec.md'))).slice(0,30000);
    const evidence=state.evidence.filter(e=>e.taskId===task.id).map(e=>({command:e.command,exitCode:e.exitCode,commitSha:e.commitSha,logPath:e.logPath}));
-   const brief=`You are an independent read-only reviewer in a fresh isolated Git worktree, not the implementer.\n`+
-    `Inspect the actual source files and commit diff, not author claims. Task: ${task.id}\nContract: ${JSON.stringify(task)}\n`+
-    `Spec:\n${spec}\nSigned verification evidence summary: ${JSON.stringify(evidence)}\nLatest commit diff (truncated at 64 KB):\n${diff}\n`+
+   const intro=`You are an independent read-only reviewer in a fresh isolated Git worktree, not the implementer.\n`+
+    `Inspect the actual source files and commit diff, not author claims. Task: ${task.id}\nContract: ${JSON.stringify(task)}${profileContext}\n`;
+   const verification=`\nSigned verification evidence summary: ${JSON.stringify(evidence)}\nLatest commit diff (truncated at 64 KB):\n`;
+   const instructions=`\n`+
     `Review business logic, boundaries, security, privacy, regressions and tests. Do not modify any file.\n`+
     `Return ONLY a JSON object (no prose/markdown) with: `+
     `{"task_id":"${task.id}","verdict":"pass" or "fail","summary":"specific checks performed",`+
     `"findings":[{"severity":"critical|high|medium|low","status":"open|closed","file":"path","message":"finding"}]}. `+
     `Use verdict fail for unresolved high/critical findings, missing evidence, or review uncertainty.`;
-   const inv=agentInvocation(agent,brief,false);
+   const brief=(specText:string,diffText:string)=>`${intro}Spec:\n${specText}${verification}${diffText}${instructions}`;
+   const inv=agentInvocation(agent,'',false);
+   if(process.platform==='win32'){
+    // Allow for each UTF-16 unit doubling under Windows argument quoting, plus quotes and a separator.
+    const launchArgs=[options.binary??inv.binary,...(options.binaryArgs??[]),...inv.args.slice(0,-1)];
+    const launchLength=launchArgs.reduce((length,arg)=>length+2*arg.length+3,0);
+    const optionalLength=Math.floor((windowsCommandLineLimit-launchLength-3)/2)-brief('','').length;
+    if(optionalLength<0){
+     throw new Error(`Windows cannot launch the reviewer: required review context and launch arguments exceed the ${windowsCommandLineLimit} UTF-16 unit command line budget.`);
+    }
+    // Share space between Spec and diff, giving either section any room the other does not need.
+    const diffLength=Math.min(diff.length,Math.max(Math.floor(optionalLength/2),optionalLength-spec.length));
+    spec=spec.slice(0,optionalLength-diffLength);
+    diff=diff.slice(0,diffLength);
+   }
+   inv.args[inv.args.length-1]=brief(spec,diff);
    const startedAt=now(),r=await runProcess(inv,worktree.dir,options);
    let review:ReviewerPayload|undefined;let error='';
    try{

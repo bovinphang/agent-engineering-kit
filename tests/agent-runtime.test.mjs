@@ -5,37 +5,110 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { initProject, startRun, advance, verifyTasks, getStatus, canDeliver } from '../dist/packages/core/src/engine.js';
+import { enableTechnologyProfiles } from '../dist/packages/core/src/technology-profiles.js';
 import { agentInvocation, runAgentStage, runIndependentReview, detectHost } from '../dist/packages/agents/src/runtime.js';
 
 const temp=()=>mkdtemp(join(tmpdir(),'aek-v02-'));
 const spec='# Spec\n\n## FR-001 Create\n\nAC-FR-001-01: Must be verifiable.\n';
 const contract={schema_version:'1.0',id:'TASK-001',name:'Feature',requirements:['FR-001'],acceptance_criteria:['AC-FR-001-01'],depends_on:[],allowed_paths:['app.js'],verification:{commands:[['node','--check','app.js']]},implementer:{id:'coder','context_id':'code-session'}};
-async function makeGit(root){
+const profileGroups=[['typescript','c-cpp','android'],['ios','harmonyos']];
+const reviewOutput=JSON.stringify({type:'result',result:JSON.stringify({task_id:'TASK-001',summary:'Checked the code and contract',findings:[],verdict:'pass'})});
+async function makeGit(root,profileIds=[]){
  execFileSync('git',['init','-q'],{cwd:root});
  execFileSync('git',['config','user.email','tests@example.invalid'],{cwd:root});
  execFileSync('git',['config','user.name','Tests'],{cwd:root});
  await writeFile(join(root,'.gitignore'),'.ai-engineering/\n');
  await writeFile(join(root,'app.js'),'export const result = true;\n');
  execFileSync('git',['add','.'],{cwd:root});
+ if(profileIds.length){
+  await enableTechnologyProfiles(root,profileIds);
+  execFileSync('git',['add','-f','.ai-engineering/config.json'],{cwd:root});
+ }
  execFileSync('git',['commit','-qm','baseline'],{cwd:root});
 }
-async function readyReview(){
- const root=await temp();await initProject(root,{});await makeGit(root);await startRun(root,'Build a simple feature');
+async function readyReview(profileIds=[],{specText=spec,feature='export const result = 123;\n'}={}){
+ const root=await temp();await initProject(root,{});await makeGit(root,profileIds);await startRun(root,'Build a simple feature');
  await writeFile(join(root,'docs/01-requirements/analysis.md'),'Analysis');await advance(root);
- await writeFile(join(root,'docs/01-requirements/spec.md'),spec);await advance(root);
+ await writeFile(join(root,'docs/01-requirements/spec.md'),specText);await advance(root);
  await writeFile(join(root,'docs/03-architecture/design.md'),'Design');await advance(root);
  await writeFile(join(root,'docs/06-tasks/contracts/TASK-001.json'),JSON.stringify(contract));await advance(root);
  execFileSync('git',['add','docs'],{cwd:root});execFileSync('git',['commit','-qm','docs'],{cwd:root});
- await writeFile(join(root,'app.js'),'export const result = 123;\n');
+ await writeFile(join(root,'app.js'),feature);
  execFileSync('git',['add','app.js'],{cwd:root});execFileSync('git',['commit','-qm','feature'],{cwd:root});
  await advance(root);await verifyTasks(root,{allowExec:true});await advance(root);
  return root;
 }
-async function fakeAgent(root,output,exit=0){
+async function fakeAgent(root,output,exit=0,promptChecks=''){
  const filename=join(root,'fake-agent.mjs');
- await writeFile(filename,`import {writeFileSync} from 'node:fs';\nconst fs=await import('node:fs'); const args=process.argv.slice(2);\nif(process.env.AEK_MOCK_WRITE === '1')fs.writeFileSync('docs/01-requirements/analysis.md','Created by a child-process Agent');\nconsole.log(${JSON.stringify(output)});\nprocess.exit(${exit});\n`);
+ await writeFile(filename,`import assert from 'node:assert/strict';\nimport {writeFileSync} from 'node:fs';\nconst prompt=process.argv.at(-1);\n${promptChecks}\nif(process.env.AEK_MOCK_WRITE === '1')writeFileSync('docs/01-requirements/analysis.md','Created by a child-process Agent');\nconsole.log(${JSON.stringify(output)});\nprocess.exit(${exit});\n`);
  return filename;
 }
+
+async function checkProfilesInPrompt(expectedIds,excludedIds=[]){
+ const sections=await Promise.all(expectedIds.map(async id=>{
+  const guide=await readFile(new URL(`../profiles/technology/${id}.md`,import.meta.url),'utf8');
+  return `### Profile: ${id}\n${guide.trim()}`;
+ }));
+ return String.raw`let offset=-1;
+  for(const section of ${JSON.stringify(sections)}){
+   const index=prompt.indexOf(section);
+   assert.ok(index>offset,'Missing or out of order: '+section.split('\n')[0]);
+   offset=index;
+  }
+  for(const id of ${JSON.stringify(excludedIds)}){
+   assert.ok(!prompt.includes('### Profile: '+id+'\n'),'Unexpected profile: '+id);
+  }`;
+}
+
+for(const [index,profileIds] of profileGroups.entries()){
+ const excludedIds=profileGroups[1-index];
+ test(`stage agent receives complete enabled guides in order for ${profileIds.join(', ')}`,async()=>{
+  const root=await temp();await initProject(root,{});await startRun(root,'Use the project technology');
+  await enableTechnologyProfiles(root,profileIds);
+  const bin=await fakeAgent(await temp(),JSON.stringify({type:'result',result:'Read guides'}),0,await checkProfilesInPrompt(profileIds,excludedIds));
+  const result=await runAgentStage(root,'cursor',{binary:process.execPath,binaryArgs:[bin],allowExec:true});
+  assert.equal(result.exitCode,0,result.summary);
+ });
+
+ test(`independent reviewer receives complete committed guides in order for ${profileIds.join(', ')}`,async()=>{
+  const root=await readyReview(profileIds);
+  const bin=await fakeAgent(await temp(),reviewOutput,0,await checkProfilesInPrompt(profileIds,excludedIds));
+  const result=await runIndependentReview(root,'cursor',{binary:process.execPath,binaryArgs:[bin],allowExec:true});
+  assert.equal(result.passed,true);
+ });
+}
+
+test('Windows review fits the full guides and review evidence alongside long quoted inputs',{skip:process.platform!=='win32'},async()=>{
+ const profileIds=profileGroups.flat();
+ const quotedLine=String.raw`"C:\example\directory\" `;
+ const root=await readyReview(profileIds,{
+  specText:spec+('Spec detail '+quotedLine).repeat(1500),
+  feature:'export const result = 123;\n'+('// Diff detail '+quotedLine+'\n').repeat(2000),
+ });
+ const prefixArg=quotedLine.repeat(100);
+ const checks=(await checkProfilesInPrompt(profileIds))+`
+  assert.equal(process.argv[2],${JSON.stringify(prefixArg)});
+  assert.ok(prompt.includes('Contract: '+${JSON.stringify(JSON.stringify(contract))}));
+  for(const expected of ['AC-FR-001-01: Must be verifiable.','Spec detail ', 'Signed verification evidence summary: [{', '"exitCode":0', 'Latest commit diff', 'Diff detail ', 'Return ONLY a JSON object']){
+   assert.ok(prompt.includes(expected),'Missing review context: '+expected);
+  }
+  const conservativeLength=process.argv.reduce((size,arg)=>size+2*arg.length+3,0);
+  assert.ok(conservativeLength<=32000,'Command line estimate: '+conservativeLength);
+ `;
+ const bin=await fakeAgent(await temp(),reviewOutput,0,checks);
+ const result=await runIndependentReview(root,'cursor',{binary:process.execPath,binaryArgs:[bin,prefixArg],allowExec:true});
+ assert.equal(result.passed,true);
+});
+
+test('Windows review reports when required context and arguments exceed the launch budget',{skip:process.platform!=='win32'},async()=>{
+ const root=await readyReview(profileGroups.flat());
+ const bin=await fakeAgent(await temp(),reviewOutput);
+ await assert.rejects(runIndependentReview(root,'cursor',{
+  binary:process.execPath,binaryArgs:[bin,'x'.repeat(16000)],allowExec:true,
+ }),/Windows.*required review context.*32,?000/i);
+ const worktrees=execFileSync('git',['worktree','list','--porcelain'],{cwd:root,encoding:'utf8'});
+ assert.equal(worktrees.match(/^worktree /gm).length,1);
+});
 
 test('invocations are provider-specific and review never enables direct writes',()=>{
  assert.deepEqual(agentInvocation('codex','Hello',false).args.slice(0,4),['exec','--json','--sandbox','read-only']);
@@ -73,8 +146,8 @@ test('missing actual binaries are reported as unavailable instead of fake host s
 
 test('independent review executes in isolated Git worktree and imports JSON findings',async()=>{
  const root=await readyReview();
- const output=JSON.stringify({type:'result',result:JSON.stringify({task_id:'TASK-001',summary:'Checked the code and contract',findings:[],verdict:'pass'})});
- const fixture=await fakeAgent(await temp(),output);
+ await enableTechnologyProfiles(root,['typescript']);
+ const fixture=await fakeAgent(await temp(),reviewOutput,0,await checkProfilesInPrompt([],profileGroups.flat()));
  const result=await runIndependentReview(root,'cursor',{binary:process.execPath,binaryArgs:[fixture],allowExec:true});
  assert.equal(result.passed,true);
  assert.equal((await getStatus(root)).reviews.length,1);

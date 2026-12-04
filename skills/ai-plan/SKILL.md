@@ -9,7 +9,7 @@ Use this Skill for the `plan` workflow. Start by reading `.ai-engineering/prompt
 
 ## Actions
 
-Read `.ai-engineering/prompts/stages/04-plan.md`; use contract JSON template. Map each FR/AC to tasks, independent deliverables and executable argv tests; write contracts under `docs/06-tasks/contracts/`. Run `aek contract-check` then `aek advance`.
+Read `.ai-engineering/prompts/stages/04-plan.md`. Run `aek profile list` and `aek profile show --enabled` to read the enabled technology guides, then apply the relevant guidance to each module alongside project rules and approved decisions. Use the contract JSON template to map each FR/AC to tasks, independent deliverables, and verification argv arrays based on the project's own commands. Write contracts under `docs/06-tasks/contracts/`. Run `aek contract-check` then `aek advance`.
 
 ## Guardrails / Blockers
 

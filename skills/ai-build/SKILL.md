@@ -9,7 +9,7 @@ Use this Skill for the `implement` workflow. Start by reading `.ai-engineering/p
 
 ## Actions
 
-Read `.ai-engineering/prompts/stages/05-build.md`; implement one task at a time using isolated git branch. First failing test, then minimum implementation, then tests. Commit code before `aek advance`. STOP if scope or dependency conflict.
+Read `.ai-engineering/prompts/stages/05-build.md`. Run `aek profile list` and `aek profile show --enabled` to read the enabled technology guides, then apply the relevant guidance to each module alongside project rules and approved decisions. Implement one task at a time using an isolated git branch. First failing test, then minimum implementation, then tests. Commit code before `aek advance`. STOP if scope or dependency conflict.
 
 ## Guardrails / Blockers
 
