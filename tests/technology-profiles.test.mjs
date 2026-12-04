@@ -46,7 +46,7 @@ test('自定义目录接受恰好 8192 字节的指南', async t => {
 test('索引解析失败时报告索引资源', async t => {
   const directory = await withCatalog(t, []);
   await writeFile(join(directory, 'index.json'), '[');
-  await assert.rejects(loadTechnologyCatalog(directory), { message: /^Cannot read technology profile index: .*[/\\]index\.json$/ });
+  await assert.rejects(loadTechnologyCatalog(directory), { message: /^Cannot parse technology profile index JSON: .*[/\\]index\.json$/ });
 });
 
 const invalidIndexes = [
@@ -79,3 +79,51 @@ for (const [description, guide, error] of [
     await assert.rejects(loadTechnologyCatalog(directory), error);
   });
 }
+
+test('索引拒绝字符串字段中的非法 UTF-8 并报告资源', async t => {
+  const directory = await withCatalog(t, [validEntry], '# 有效指南');
+  const indexPath = join(directory, 'index.json');
+  const index = Buffer.concat([
+    Buffer.from('[{"id":"sample","name":"'),
+    Buffer.from([0xff]),
+    Buffer.from('","summary":"示例技术栈"}]'),
+  ]);
+  await writeFile(indexPath, index);
+  await assert.rejects(loadTechnologyCatalog(directory), error => {
+    assert.equal(error.message, 'Invalid UTF-8 technology profile resource: ' + indexPath);
+    assert.equal(error.cause.code, 'ERR_ENCODING_INVALID_ENCODED_DATA');
+    return true;
+  });
+});
+
+test('指南拒绝非法 UTF-8 并报告资源', async t => {
+  const directory = await withCatalog(t, [validEntry], Buffer.from([0xff]));
+  const guidePath = join(directory, 'sample.md');
+  await assert.rejects(loadTechnologyCatalog(directory), error => {
+    assert.equal(error.message, 'Invalid UTF-8 technology profile resource: ' + guidePath);
+    assert.equal(error.cause.code, 'ERR_ENCODING_INVALID_ENCODED_DATA');
+    return true;
+  });
+});
+
+test('指南保留 UTF-8 BOM 并计入字节上限', async t => {
+  const guide = '\ufeff' + 'a'.repeat(8189);
+  const directory = await withCatalog(t, [validEntry], guide);
+  assert.equal((await loadTechnologyCatalog(directory))[0].guide, guide);
+  await writeFile(join(directory, 'sample.md'), guide + 'a');
+  await assert.rejects(loadTechnologyCatalog(directory), {
+    message: /^Technology profile guide exceeds 8192 UTF-8 bytes: .*[/\\]sample\.md$/,
+  });
+});
+
+test('索引读取失败保留 I/O 诊断并报告资源', async t => {
+  const directory = await withCatalog(t, []);
+  const indexPath = join(directory, 'index.json');
+  await rm(indexPath);
+  await assert.rejects(loadTechnologyCatalog(directory), error => {
+    assert.equal(error.message, 'Cannot read technology profile index: ' + indexPath);
+    assert.equal(error.cause.code, 'ENOENT');
+    assert.equal(error.cause.path, indexPath);
+    return true;
+  });
+});

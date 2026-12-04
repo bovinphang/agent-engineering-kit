@@ -1,18 +1,25 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readJson } from './io.js';
 const bundledTechnologyProfilesDirectory = fileURLToPath(new URL('../../../../profiles/technology/', import.meta.url));
 const maxGuideBytes = 8192;
 export async function loadTechnologyCatalog(directory = bundledTechnologyProfilesDirectory) {
     const indexPath = join(directory, 'index.json');
-    const index = await readJson(indexPath).catch(cause => {
+    const indexBytes = await readFile(indexPath).catch(cause => {
         throw new Error(`Cannot read technology profile index: ${indexPath}`, { cause });
     });
+    const indexText = decodeResource(indexBytes, indexPath);
+    let index;
+    try {
+        index = JSON.parse(indexText);
+    }
+    catch (cause) {
+        throw new Error(`Cannot parse technology profile index JSON: ${indexPath}`, { cause });
+    }
     const entries = validateTechnologyIndex(index, indexPath);
     return Promise.all(entries.map(async (entry) => {
         const guidePath = join(directory, entry.id + '.md');
-        const guide = await readFile(guidePath, 'utf8');
+        const guide = decodeResource(await readFile(guidePath), guidePath);
         if (!guide.trim()) {
             throw new Error(`Technology profile guide is empty: ${guidePath}`);
         }
@@ -21,6 +28,14 @@ export async function loadTechnologyCatalog(directory = bundledTechnologyProfile
         }
         return { ...entry, guide };
     }));
+}
+function decodeResource(bytes, path) {
+    try {
+        return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+    }
+    catch (cause) {
+        throw new Error(`Invalid UTF-8 technology profile resource: ${path}`, { cause });
+    }
 }
 function validateTechnologyIndex(index, indexPath) {
     if (!Array.isArray(index)) {
