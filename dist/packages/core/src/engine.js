@@ -260,19 +260,23 @@ async function execute(root, argv, ms = 30000) {
     return new Promise(resolveResult => {
         const child = spawn(argv[0], argv.slice(1), { cwd: root, env: { ...process.env, CI: 'true' }, shell: false, windowsHide: true });
         let output = '';
-        let done = false;
-        const timer = setTimeout(() => child.kill('SIGKILL'), ms);
+        let timedOut = false;
+        const timer = setTimeout(() => {
+            timedOut = true;
+            output += `\nCommand timed out after ${ms} ms\n`;
+            child.kill('SIGKILL');
+            // Descendants can keep these pipes open after the direct child exits.
+            child.stdout?.destroy();
+            child.stderr?.destroy();
+        }, ms);
         const absorb = (x) => { if (output.length < 128000)
             output += x.toString().slice(0, 128000 - output.length); };
         child.stdout?.on('data', absorb);
         child.stderr?.on('data', absorb);
         child.on('error', (err) => { output += '\n' + err.message; });
-        child.on('close', (code, signal) => {
-            if (done)
-                return;
-            done = true;
+        child.once('close', (code, signal) => {
             clearTimeout(timer);
-            resolveResult({ exitCode: signal ? 124 : (code ?? 127), output: sanitize(output) });
+            resolveResult({ exitCode: timedOut || signal ? 124 : (code ?? 127), output: sanitize(output) });
         });
     });
 }
@@ -302,7 +306,7 @@ export async function verifyTasks(root, options = {}) {
     for (const task of tasks) {
         for (const command of task.verification.commands) {
             const startedAt = now();
-            const result = await execute(root, command);
+            const result = await execute(root, command, task.verification.timeout_ms);
             const finishedAt = now();
             const id = randomUUID();
             const logPath = `.ai-engineering/evidence/${id}.log`;

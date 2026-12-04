@@ -9,7 +9,7 @@ export interface TaskContract {
   depends_on: string[];
   allowed_paths: string[];
   forbidden_paths?: string[];
-  verification: { commands: string[][] };
+  verification: { commands: string[][]; timeout_ms?: number };
   implementer: { id: string; context_id: string };
 }
 export interface Report { ok: boolean; errors: string[] }
@@ -60,6 +60,10 @@ export function validateContracts(tasks: TaskContract[], specMarkdown:string): R
     }
     const cmds=task.verification?.commands;
     if(!Array.isArray(cmds)||!cmds.length||cmds.some(x=>!Array.isArray(x)||!x.length||x.some(y=>typeof y!=='string'||!y.trim()))) errors.push(`${task.id}: missing executable verification commands`);
+    const timeoutMs=task.verification?.timeout_ms;
+    if(timeoutMs!==undefined&&(!Number.isInteger(timeoutMs)||timeoutMs<1||timeoutMs>900000)) {
+      errors.push(`${task.id}: verification.timeout_ms must be an integer between 1 and 900000`);
+    }
     if(!task.implementer?.id||!task.implementer?.context_id)errors.push(`${task.id}: missing implementer identity and context`);
   }
   for(const ac of acs) if(!tasks.some(t=>(t.acceptance_criteria??[]).includes(ac)))errors.push(`AC ${ac} not covered by any task`);

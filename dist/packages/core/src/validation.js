@@ -68,6 +68,10 @@ export function validateContracts(tasks, specMarkdown) {
         const cmds = task.verification?.commands;
         if (!Array.isArray(cmds) || !cmds.length || cmds.some(x => !Array.isArray(x) || !x.length || x.some(y => typeof y !== 'string' || !y.trim())))
             errors.push(`${task.id}: missing executable verification commands`);
+        const timeoutMs = task.verification?.timeout_ms;
+        if (timeoutMs !== undefined && (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 900000)) {
+            errors.push(`${task.id}: verification.timeout_ms must be an integer between 1 and 900000`);
+        }
         if (!task.implementer?.id || !task.implementer?.context_id)
             errors.push(`${task.id}: missing implementer identity and context`);
     }

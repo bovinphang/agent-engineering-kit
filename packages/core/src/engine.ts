@@ -196,14 +196,21 @@ function sanitize(text:string):string{
 async function execute(root:string,argv:string[],ms=30000):Promise<{exitCode:number;output:string}>{
   return new Promise(resolveResult=>{
     const child=spawn(argv[0]!,argv.slice(1),{cwd:root,env:{...process.env,CI:'true'},shell:false,windowsHide:true});
-    let output='';let done=false;
-    const timer=setTimeout(()=>child.kill('SIGKILL'),ms);
+    let output='';let timedOut=false;
+    const timer=setTimeout(()=>{
+      timedOut=true;
+      output+=`\nCommand timed out after ${ms} ms\n`;
+      child.kill('SIGKILL');
+      // Descendants can keep these pipes open after the direct child exits.
+      child.stdout?.destroy();
+      child.stderr?.destroy();
+    },ms);
     const absorb=(x:Buffer)=>{if(output.length<128000)output+=x.toString().slice(0,128000-output.length);};
     child.stdout?.on('data',absorb);child.stderr?.on('data',absorb);
     child.on('error',(err)=>{output+='\n'+err.message;});
-    child.on('close',(code,signal)=>{
-      if(done)return;done=true;clearTimeout(timer);
-      resolveResult({exitCode:signal?124:(code??127),output:sanitize(output)});
+    child.once('close',(code,signal)=>{
+      clearTimeout(timer);
+      resolveResult({exitCode:timedOut||signal?124:(code??127),output:sanitize(output)});
     });
   });
 }
@@ -222,7 +229,7 @@ export async function verifyTasks(root:string,options:{allowExec?:boolean}={}):P
   const results:{taskId:string;command:string;exitCode:number}[]=[];
   for(const task of tasks){
     for(const command of task.verification.commands){
-      const startedAt=now();const result=await execute(root,command);const finishedAt=now();
+      const startedAt=now();const result=await execute(root,command,task.verification.timeout_ms);const finishedAt=now();
       const id=randomUUID();const logPath=`.ai-engineering/evidence/${id}.log`;
       await writeAtomic(pathOf(root,logPath),result.output);
       const evidence:Evidence={id,taskId:task.id,command,commitSha:head,sourceTreeHash:sourceTreeHash(root),worktreeHash:tree,contractHash:sha256(JSON.stringify(task)),specHash:sha256(spec),exitCode:result.exitCode,outputHash:sha256(result.output),logPath,startedAt,finishedAt,signature:''};

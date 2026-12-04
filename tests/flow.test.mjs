@@ -29,6 +29,15 @@ async function commitApprovedDocsAndImplementation(root){
  execFileSync('git',['add','app.js'],{cwd:root});execFileSync('git',['commit','-qm','feat: implement TASK-001'],{cwd:root});
 }
 
+async function prepareVerification(verification){
+ const root=await tmp(); await initProject(root,{}); await createGit(root); await startRun(root,'Verify commands');
+ await writeFile(join(root,'docs/01-requirements/analysis.md'),'分析'); await advance(root);
+ await writeFile(join(root,'docs/01-requirements/spec.md'),sampleSpec); await advance(root);
+ await writeFile(join(root,'docs/03-architecture/design.md'),'design'); await advance(root);
+ await setContract(root,{...contract,verification}); await advance(root);
+ await commitApprovedDocsAndImplementation(root); await advance(root);
+ return root;
+}
 
 test('init is idempotent and dry run has no writes', async()=>{
  const root=await tmp(); let plan=await initProject(root,{dryRun:true,kind:'greenfield'});
@@ -68,6 +77,18 @@ test('task DAG, AC coverage, unsafe scope and path traversal are rejected',()=>{
  assert.deepEqual(auditPaths({...contract,allowed_paths:['src/**']},['src/a.ts','src/../secrets/key']),['src/../secrets/key']);
 });
 
+test('verification timeout must be an optional integer between 1 and 900000 ms',()=>{
+ for(const value of [null,'100',0,-1,1.5,900001]){
+  const report=validateContracts([{...contract,verification:{...contract.verification,timeout_ms:value}}],sampleSpec);
+  assert.equal(report.ok,false,`invalid timeout: ${JSON.stringify(value)}`);
+  assert.match(report.errors.join('\n'),/TASK-001.*verification\.timeout_ms/);
+ }
+ for(const timeout_ms of [1,900000]){
+  assert.equal(validateContracts([{...contract,verification:{...contract.verification,timeout_ms}}],sampleSpec).ok,true);
+ }
+ assert.equal(validateContracts([contract],sampleSpec).ok,true);
+});
+
 test('verification evidence is tied to commit + worktree and cannot be replaced with handmade pass',async()=>{
  const root=await tmp(); await initProject(root,{}); await createGit(root); await startRun(root,'Feature');
  await writeFile(join(root,'docs/01-requirements/analysis.md'),'分析'); await advance(root);
@@ -91,6 +112,50 @@ test('non-zero test command fails and stale source rejects evidence',async()=>{
  await setContract(root,{...contract,verification:{commands:[['node','-e','process.exit(4)']]}}); await advance(root);await commitApprovedDocsAndImplementation(root); await advance(root);
  const r=await verifyTasks(root,{allowExec:true}); assert.equal(r.passed,false);
  await assert.rejects(advance(root),/verification|evidence/i);
+});
+
+test('verification timeout produces signed failure evidence and blocks advancement',async()=>{
+ const command=[process.execPath,'-e',"console.log('token=fixture-secret'); setTimeout(() => {}, 3000)"];
+ const root=await prepareVerification({commands:[command],timeout_ms:750});
+ const result=await verifyTasks(root,{allowExec:true});
+ assert.equal(result.passed,false);
+ assert.equal(result.results[0].exitCode,124);
+ const [evidence]=(await getStatus(root)).evidence;
+ assert.equal(evidence.exitCode,124);
+ assert.match(evidence.signature,/^[a-f0-9]{64}$/);
+ const log=await readFile(join(root,evidence.logPath),'utf8');
+ assert.match(log,/token=\[REDACTED\]/);
+ assert.match(log,/timed out after 750 ms/i);
+ await assert.rejects(advance(root),/Verification evidence.*TASK-001/);
+ assert.equal((await getStatus(root)).currentStage,'verify');
+});
+
+test('verification timeout releases output pipes held by a descendant after its parent exits',{
+ skip:process.platform==='win32'&&'This fixture retains the parent output pipes on POSIX',
+},async()=>{
+ const marker='.ai-engineering/descendant-completed';
+ const descendant=`setTimeout(() => require('node:fs').writeFileSync(${JSON.stringify(marker)}, ''), 4500)`;
+ const command=[process.execPath,'-e',`
+  require('node:child_process').spawn(process.execPath,['-e',${JSON.stringify(descendant)}],{
+   stdio:['ignore','inherit','inherit'],windowsHide:true
+  }).unref();
+  console.log('descendant started');
+ `];
+ const root=await prepareVerification({commands:[command],timeout_ms:750});
+ const result=await verifyTasks(root,{allowExec:true});
+ assert.equal(result.results[0].exitCode,124);
+ const [evidence]=(await getStatus(root)).evidence;
+ assert.match(await readFile(join(root,evidence.logPath),'utf8'),/descendant started/);
+ await assert.rejects(readFile(join(root,marker)),{code:'ENOENT'});
+});
+
+test('verification commands can succeed within a configured timeout and advance',async()=>{
+ const root=await prepareVerification({commands:contract.verification.commands,timeout_ms:5000});
+ const result=await verifyTasks(root,{allowExec:true});
+ assert.equal(result.passed,true);
+ assert.equal(result.results[0].exitCode,0);
+ await advance(root);
+ assert.equal((await getStatus(root)).currentStage,'review');
 });
 
 test('spec change invalidates downstream stages',async()=>{
