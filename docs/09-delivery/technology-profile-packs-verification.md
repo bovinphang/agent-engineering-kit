@@ -1,14 +1,14 @@
 # 技术栈 Profile Packs 验收记录
 
-验收日期为 2026-12-04，CLI 包版本为 0.2.0。五份指南均通过 npm 归档验证，四套样例用各自真实工具链运行并通过 AEK 验证门禁。
+首次验收日期为 2026-12-04，移动端补测日期为 2026-12-28，CLI 包版本为 0.2.0。五份指南均通过 npm 归档验证，四套样例用各自真实工具链运行并通过 AEK 验证门禁。
 
 | 包 | 首版样例结果 |
 | --- | --- |
 | [typescript](#typescript) | Windows 上类型检查、构建和 Node 单测通过。 |
 | [c-cpp](#c-cpp) | Windows 上 CMake 配置、C11/C++17 构建和 CTest 通过。 |
-| [android](#android) | Windows 上 Gradle Wrapper JAR 构建 Debug APK 并通过 Kotlin JVM 单测。Linux Wrapper、设备测试和 Java/Views 存量工程待验证。 |
+| [android](#android) | Windows 上 Gradle Wrapper JAR 构建 Debug APK 并通过 Kotlin JVM 单测。Linux Wrapper 下 Compose 和 Java/Views 样例均通过。设备和真实存量工程待验证。 |
 | [ios](#ios) | 指南已随包验证。受验收主机环境限制，SwiftUI 模拟器基线、真机和 UIKit/Objective-C 待验证。 |
-| [harmonyos](#harmonyos) | Windows 上 Hvigor 构建 Stage 应用的未签名 HAP 并通过 ArkTS 本地单测。设备测试待验证。 |
+| [harmonyos](#harmonyos) | Windows 上 Hvigor 构建 Stage 应用的未签名 HAP 并通过 ArkTS 本地单测。模拟器直接运行 Hypium 通过 1/1。AEK 复测受锁屏阻塞，真机待验证。 |
 
 ## npm 发行包
 
@@ -36,7 +36,7 @@ node <临时目录>/package/bin/ai-engineering.mjs profile show --enabled
 2. 运行 `aek start "验证技术栈样例" --mode feature`，依次编写 `docs/01-requirements/analysis.md`、`docs/01-requirements/spec.md` 和 `docs/03-architecture/design.md`，每完成一项运行 `aek advance`。Spec 使用 `## FR-001 样例通过验证` 和 `AC-FR-001-01: 样例构建成功且断言通过。`。
 3. 复制 AEK 发行目录中的 `templates/contracts/task-contract.json` 至 `docs/06-tasks/contracts/TASK-001.json`。引用上述 FR 和 AC，将 `allowed_paths` 设为实际修改的样例源码与测试范围，并把下文的参数数组按顺序写入 `verification.commands`。运行 `aek contract-check` 和 `aek advance`，将分析、规格、设计和批准的契约单独提交。
 4. 再单独提交样例的源码或测试改动，确保最后一笔提交只包含 `allowed_paths` 内的文件。验证器以 `HEAD` 的提交差异审计改动范围。运行 `aek advance` 进入验证。
-5. 在干净工作区运行 `aek verify --allow-exec`，查看日志和构建产物，再运行 `aek advance`。四套实测样例均进入 `review`。本次只有 Android 签名验证使用 600000 毫秒的超时，其余三套按默认 30000 毫秒运行。复测可按工具链实际耗时设置 `verification.timeout_ms`。下文的日志相对于各自样例根目录，取自 `.ai-engineering/state.json` 中的命令证据。每次复测产生新的日志文件名。
+5. 在干净工作区运行 `aek verify --allow-exec`，查看日志和构建产物，再运行 `aek advance`。四套实测样例均进入 `review`。首次验收只有 Android 签名验证使用 600000 毫秒的超时，其余三套按默认 30000 毫秒运行。复测可按工具链实际耗时设置 `verification.timeout_ms`。下文的日志相对于各自样例根目录，取自 `.ai-engineering/state.json` 中的命令证据。每次复测产生新的日志文件名。
 
 ## TypeScript
 
@@ -96,7 +96,23 @@ node <临时目录>/package/bin/ai-engineering.mjs profile show --enabled
 | --- | --- | --- | --- |
 | `:app:assembleDebug` 生成 `app/build/outputs/apk/debug/app-debug.apk`，`:app:testDebugUnitTest` 通过 1/1。XML 报告位于 `app/build/test-results/testDebugUnitTest/TEST-example.profiles.AddTest.xml` | 0 | 78099 ms | `.ai-engineering/evidence/7b44d8dd-b0c6-4681-a526-b86e21dea274.log` |
 
-- **Linux Wrapper 待验证。** 准备兼容的 Linux JDK、Android SDK 和可执行 Wrapper，运行 `["./gradlew", "--no-daemon", ":app:assembleDebug", ":app:testDebugUnitTest"]`，核对 APK 与测试 XML。
+### Linux Wrapper 补测
+
+在 WSL2 的 Ubuntu 26.04.1 上使用 Zulu JDK 25.0.3，沿用 Gradle 9.1.0、AGP 9.0.1 和 SDK 36。使用 Linux Build Tools 36.0.0，并在临时 Gradle 用户目录的 `gradle.properties` 中设置 `android.aapt2FromMavenOverride` 指向 Linux AAPT2 9.0.1-14304508，以补齐 Windows 依赖缓存缺少的 Linux 工具。
+
+保留 Kotlin/Compose 样例，另建 Java/Views 样例。后者用 `Activity.setContentView` 加载 `res/layout/activity_main.xml`，将加法结果写入 `TextView`，在 `AddTest.java` 中断言 `MainActivity.add(2, 3)` 等于 5。两个工程使用相同的可执行 Wrapper 入口。
+
+~~~json
+["./gradlew", "--offline", "--no-daemon", "--rerun-tasks", ":app:assembleDebug", ":app:testDebugUnitTest"]
+~~~
+
+先预热依赖缓存，将 Wrapper 的 `distributionUrl` 指向已核对官方 SHA-256 的本地 Gradle 发行包（`file:///`），契约设 `verification.timeout_ms = 600000`。两次均以 AEK `435fcf8` 验证并进入 `review`。APK 与 XML 相对路径同 Windows 样例，两份 XML 均无失败、错误或跳过。
+
+| 样例及临时提交 | Debug APK 字节数 | JUnit | 退出码 | 耗时 | AEK 证据 |
+| --- | ---: | --- | ---: | ---: | --- |
+| Kotlin/Compose `f26038f` | 8708828 | `addsTwoNumbers` 1/1 | 0 | 143851 ms | `.ai-engineering/evidence/2edabf06-e245-4682-a1c3-6e2b78aacfb4.log` |
+| Java/Views `c7bbe6e` | 842538 | `addsIntegers` 1/1 | 0 | 145586 ms | `.ai-engineering/evidence/55d72d94-4d43-433a-8031-e163e5c7c066.log` |
+
 - **设备测试待验证。** 准备 Android 模拟器或已连通的真机，在 `app/src/androidTest` 添加可执行断言，用同一 Wrapper 入口运行 `:app:connectedDebugAndroidTest`，核对 `app/build/outputs/androidTest-results/connected/`。
 - **Java/Views 存量工程待验证。** 选有 Wrapper 和 Java 单测的 Views 项目，按实际变体运行 assemble 和 JVM 测试任务，记录测试 XML。
 
@@ -126,7 +142,7 @@ node <临时目录>/package/bin/ai-engineering.mjs profile show --enabled
 
 ## HarmonyOS
 
-**环境与工程。** Windows 10（19045）、DevEco Studio 随附 Node.js 18.20.1、Hvigor 5.19.7、HarmonyOS 5.1.1 SDK（API 19，5.1.1.212）、`@ohos/hypium` 1.0.21。将 DevEco Studio 安装目录下的 `plugins/codegenie-plugin/profile/previewProjectTemplate` 复制到样例目录，保留 Stage/ArkUI 的 `entry` 模块、`default` 产品与目标。该模板的 `compatibleSdkVersion` 为 `5.0.0(12)`。将 `DEVECO_SDK_HOME` 指向 DevEco Studio 安装目录下的 `sdk/`，在根 `oh-package.json5` 的 `devDependencies` 加入 `"@ohos/hypium": "1.0.21"`，再运行 `ohpm install --all`。用下列 DevEco 随附的 Node/Hvigor 入口执行 `tasks` 确认任务。用 `entry/src/test/LocalUnit.test.ets` 提供 `localUnitTest#assertContain`，断言 `'abc'` 包含 `'b'`，由模板的 `List.test.ets` 注册。忽略 `local.properties`、`.hvigor/` 以及各模块的 `build/`、`.test/` 和 `oh_modules/`。
+**环境与工程。** Windows 10（19045）、DevEco Studio 随附 Node.js 18.20.1、Hvigor 5.19.7、HarmonyOS 5.1.1 SDK（API 19，5.1.1.212）、`@ohos/hypium` 1.0.21。将 DevEco Studio 安装目录下的 `plugins/codegenie-plugin/previewProjectTemplate` 复制到样例目录，保留 Stage/ArkUI 的 `entry` 模块、`default` 产品与目标。该模板的 `compatibleSdkVersion` 为 `5.0.0(12)`。将 `DEVECO_SDK_HOME` 指向 DevEco Studio 安装目录下的 `sdk/`，在根 `oh-package.json5` 的 `devDependencies` 加入 `"@ohos/hypium": "1.0.21"`，再运行 `ohpm install --all`。用下列 DevEco 随附的 Node/Hvigor 入口执行 `tasks` 确认任务。用 `entry/src/test/LocalUnit.test.ets` 提供 `localUnitTest#assertContain`，断言 `'abc'` 包含 `'b'`，由模板的 `List.test.ets` 注册。忽略 `local.properties`、`.hvigor/` 以及各模块的 `build/`、`.test/` 和 `oh_modules/`。
 
 ### 命令
 
@@ -142,6 +158,28 @@ node <临时目录>/package/bin/ai-engineering.mjs profile show --enabled
 | 本地 Hypium 单测 `assertContain` 通过，1/1，可离机运行。报告位于 `entry/.test/default/intermediates/test/coverage_data/test_result.txt` | 0 | 22787 ms | `.ai-engineering/evidence/92bc94f0-b3d8-4f15-bbac-63dc058f9c13.log` |
 | 组装 `entry/build/default/outputs/default/entry-default-unsigned.hap` | 0 | 21495 ms | `.ai-engineering/evidence/743e514e-fa8a-4486-9628-57d6a264119e.log` |
 
-**设备测试待验证。** 使用 DevEco Studio 配置兼容的设备或模拟器和项目签名，运行 `entry/src/ohosTest` 对应的设备测试任务。使用当前工程的 Hvigor 任务输出确认参数，记录设备、SDK、测试日志和实际测试数。
-
 原始预览模板在首次试跑时报 `@ohos/hypium` 依赖解析失败。补齐根目录测试依赖后重新运行，上表记录最终通过 AEK 门禁的两条命令。
+
+### HarmonyOS 模拟器
+
+在独立的 HarmonyOS 5.1.1（API 19，phone x86）模拟器上直接运行 Hypium。默认的 `onDeviceTest` 因缺少 `entry-default-signed.hap` 退出 1（`00507001`）。随后分别组装应用和测试模块，将两份未签名 HAP 安装到该模拟器。下列命令中的 `hvigorw` 代表上文的 Node 和 Hvigor 入口，HAP 路径和 HDC 目标请按实际输出替换。
+
+~~~sh
+hvigorw --mode module -p module=entry@default -p product=default -p buildMode=debug assembleHap --no-daemon
+hvigorw --mode module -p module=entry@ohosTest -p product=default -p buildMode=test assembleHap --no-daemon
+hdc -t 127.0.0.1:15149 install -r "<应用 HAP 路径>"
+hdc -t 127.0.0.1:15149 install -r "<测试 HAP 路径>"
+hdc -t 127.0.0.1:15149 shell aa test -b com.example.myapplication -m entry_test -s unittest OpenHarmonyTestRunner -s class "ActsAbilityTest#assertContain"
+~~~
+
+模板的 `entry/src/ohosTest/ets/test/Ability.test.ets` 中有 1 项断言实际执行。控制台输出 `test=assertContain`、`Tests run: 1, Failure: 0, Error: 0, Pass: 1, Ignore: 0` 和 `TestFinished-ResultCode: 0`。此次仅记录直接执行结果，未核实模拟器流程的 AEK 签名证据。
+
+**2026-12-28 模拟器 AEK 复测未通过。** 契约超时为 600000 ms。前两条命令沿用上面的组装参数，第三条为 `node verify-harmony-emulator.mjs "D:/Program Files/Huawei/DevEco Studio/sdk/default/openharmony/toolchains/hdc.exe"`。临时脚本把两个未签名 HAP 放入 `entry/build/aek-emulator-haps`，用 `hdc -t 127.0.0.1:15159 install -r entry/build/aek-emulator-haps` 安装，再对同一目标执行上面的 `aa test`。安装成功，测试启动时模拟器已锁屏，返回 `10106102` 和 `TestFinished-ResultCode: -3`，未执行断言。样例仍停留在 `verify`，复测前需确认模拟器已启动且处于解锁状态。
+
+| 命令 | 退出码 | 耗时 | AEK 证据 |
+| --- | ---: | ---: | --- |
+| 应用组装 | 0 | 50465 ms | `.ai-engineering/evidence/0b184104-08c3-482b-97b5-bd1cfa4dc63f.log` |
+| 测试组装 | 0 | 69792 ms | `.ai-engineering/evidence/4db9bc8a-401f-47cb-a508-52f19d74ea8e.log` |
+| 安装与测试 | 1 | 37582 ms | `.ai-engineering/evidence/b2ac94ac-d059-4a60-b725-01b689ebc66a.log` |
+
+**真机待验证。** 配置调试签名后，在兼容真机上复测并记录设备型号、SDK、测试日志和实际测试数。
