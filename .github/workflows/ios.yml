@@ -1,0 +1,30 @@
+name: iOS acceptance
+on:
+  push:
+    branches: [feature/ios-acceptance-20261229]
+permissions:
+  contents: read
+jobs:
+  simulator:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+      - run: bash ios-sample/run.sh
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: simulator-results
+          path: |
+            ${{ runner.temp }}/sample/.build/*.xcresult
+            ${{ runner.temp }}/sample/.ai-engineering/evidence/*.log
+          include-hidden-files: true
+          retention-days: 7
