@@ -1,3 +1,4 @@
+import {teamEnabled,teamGate,syncTeam} from './team.js';
 import { appendFile, mkdir, readFile, writeFile, lstat, readlink } from 'node:fs/promises';
 import { execFileSync, spawn } from 'node:child_process';
 import { createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
@@ -298,14 +299,25 @@ async function checkReviews(root:string,s:State):Promise<void>{
     if(!review)throw new Error(`Independent review missing or stale for ${task.id}`);
   }
 }
-export async function canDeliver(root:string):Promise<{ok:boolean;reasons:string[]}>{
-  const s=await getStatus(root);const reasons:string[]=[];
+async function readiness(root:string,s:State,team:boolean){
+  const reasons:string[]=[];
   if(s.currentStage!=='deliver')reasons.push('Not at deliver stage');
   try{await checkReviews(root,s);}catch(err){reasons.push((err as Error).message);}
   if(!(await readTextOrEmpty(pathOf(root,'docs/09-delivery/acceptance.md'))).trim())reasons.push('Missing acceptance.md');
   const cfg=await loadConfig(root);
   if(cfg.riskProfile==='regulated'&&!s.approvals.some(a=>a.stage==='deliver'))reasons.push('Regulated project requires explicit deliver approval');
+  if(team&&teamEnabled()){
+    const gate=await teamGate(root,s);
+    if(!gate.ok)reasons.push(...(gate.reasons.length?gate.reasons:['Team approval required']));
+  }
   return {ok:!reasons.length,reasons};
+}
+export async function canDeliver(root:string){
+  return readiness(root,await getStatus(root),true);
+}
+export async function syncCandidate(root:string,ciRunId:string,sequence:number,version:number,implementers:string[]){
+  const s=await getStatus(root);
+  return syncTeam(root,s,(await readiness(root,s,false)).ok,ciRunId,sequence,version,implementers);
 }
 export async function advance(root:string):Promise<State>{
   await getStatus(root); // Detect stale inputs before transition.
@@ -330,11 +342,8 @@ export async function advance(root:string):Promise<State>{
     }else if(stage==='review'){
       await checkReviews(root,s);
     }else if(stage==='deliver'){
-      // Avoid nested lock by performing exact checks here.
-      await checkReviews(root,s);
-      if(!(await readTextOrEmpty(pathOf(root,artifactPaths.deliver!))).trim())throw new Error('Missing acceptance.md');
-      const cfg=await loadConfig(root);
-      if(cfg.riskProfile==='regulated'&&!s.approvals.some(a=>a.stage==='deliver'))throw new Error('Regulated deliver approval is required');
+      const decision=await readiness(root,s,true);
+      if(!decision.ok)throw Error(decision.reasons.join('; '));
     }else if(stage==='learn'){
       if(!(await readTextOrEmpty(pathOf(root,artifactPaths.learn!))).trim())throw new Error('Missing lessons.md');
     }

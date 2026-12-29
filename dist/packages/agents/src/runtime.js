@@ -20,7 +20,7 @@ export function agentInvocation(agent, prompt, writes) {
         return { binary: binaries[agent], args: ['exec', '--json', '--sandbox', writes ? 'workspace-write' : 'read-only', '--ephemeral', prompt] };
     if (agent === 'claude')
         return { binary: binaries[agent], args: ['-p', '--output-format', 'json', '--permission-mode', writes ? 'acceptEdits' : 'plan',
-                ...(writes ? ['--disallowedTools', 'Bash'] : []), prompt] };
+                ...(writes ? ['--disallowedTools', 'Bash', '--'] : []), prompt] };
     return { binary: binaries[agent], args: ['-p', ...(writes ? ['--force'] : []), '--output-format', 'json', prompt] };
 }
 function redact(input) {
@@ -63,9 +63,12 @@ async function runProcess(inv, cwd, options) {
         env[key] = process.env[key];
     Object.assign(env, options.env ?? {});
     env.AEK_AGENT_SESSION = '1';
+    // Windows npm shims require a shell. Prefer the native executable installed alongside Node.
+    const nativeClaude = join(dirname(process.execPath), 'node_modules', '@anthropic-ai', 'claude-code', 'bin', 'claude.exe');
+    const executable = options.binary ?? (process.platform === 'win32' && inv.binary === 'claude' && await exists(nativeClaude) ? nativeClaude : inv.binary);
     return new Promise(resolveResult => {
         let stdout = '', stderr = '', truncated = false, timedOut = false, closed = false;
-        const child = spawn(options.binary ?? inv.binary, [...(options.binaryArgs ?? []), ...inv.args], { cwd, env, shell: false, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+        const child = spawn(executable, [...(options.binaryArgs ?? []), ...inv.args], { cwd, env, shell: false, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
         const store = (value, kind) => {
             const previous = kind === 'stdout' ? stdout : stderr;
             const chunk = value.toString('utf8');
@@ -105,10 +108,17 @@ function parseFinal(agent, stdout) {
             catch {
                 continue;
             }
+            // Codex can recover from a WebSocket timeout over HTTPS. Require fresh
+            // evidence of both the answer and turn completion after the last retry.
+            if (ev.type === 'error' && typeof ev.message === 'string' && /^Reconnecting\.\.\. [1-5]\/5 \(request timed out\)$/.test(ev.message)) {
+                message = '';
+                completed = false;
+                continue;
+            }
             if (ev.type === 'turn.failed' || ev.type === 'error')
                 failed = true;
             if (ev.type === 'turn.completed')
-                completed = true;
+                completed = !!message.trim();
             if (ev.type === 'item.completed') {
                 const item = ev.item;
                 if (item?.type === 'agent_message' && typeof item.text === 'string')
@@ -157,7 +167,7 @@ async function promptForStage(root, stage, goal) {
 }
 export async function detectHost(agent, options = {}) {
     const binary = options.binary ?? binaries[agent];
-    const r = await runProcess({ binary, args: ['--version'] }, process.cwd(), { binary, timeoutMs: 6000 });
+    const r = await runProcess({ binary, args: ['--version'] }, process.cwd(), { binary: options.binary, timeoutMs: 6000 });
     return { agent, available: r.exitCode === 0, version: (r.stdout || r.stderr).trim().slice(0, 160), binary };
 }
 export async function runAgentStage(root, agent, options = {}) {

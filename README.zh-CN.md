@@ -1,13 +1,15 @@
 # Agent Engineering Kit (AEK) — AI 原生软件研发工程插件
 
-> V0.2.0 先行集成版本（源代码与本地 CLI 已实现、自动测试已建立）。**仍未在真实 Codex/Claude/Cursor 宿主完成模型端冒烟**，因此不应将“安装目录已验证”宣传为“三平台端到端闭环已通过”。
+V0.3.0-rc.0 已提供团队服务、Web 工作台、只读 MCP、CI 核验及五个安装目标。真实模型兼容范围见[宿主矩阵](docs/09-delivery/compatibility.md)。
+
+[团队接入](docs/09-delivery/v0.3-team.md) · [服务端](apps/server/README.md) · [Web](apps/web/README.md) · [升级与回滚](docs/09-delivery/v0.3-package.md)
 
 [English](README.md) · [快速上手](docs/09-delivery/quickstart.md) · [兼容性矩阵](docs/09-delivery/compatibility.md) · [安全边界](docs/07-verification/security-model.md)
 
 
 ## V0.2 新增：CLI Agent 自动驱动
 
-V0.2 已实现三款 Agent CLI 的**真实进程启动代码和协议解析器**，以及可恢复的 `drive` 调度。请先通过 `agent-check` 确认自己电脑上真的安装并登录了 CLI（在本次构建环境三款 CLI 都不可用，不能宣称真实模型端验证通过）。
+V0.2 已实现三款 Agent CLI 的**真实进程启动代码和协议解析器**，以及可恢复的 `drive` 调度。请先通过 `agent-check` 确认自己电脑上真的安装并登录了 CLI。
 
 ```powershell
 node .\bin\ai-engineering.mjs agent-check codex
@@ -113,6 +115,6 @@ npm run check                      # 全量本地门禁
 
 ## 发展计划
 
-V0.2 当前已实现单任务 CLI 编排、临时 worktree Reviewer 与有界自动修复；尚缺真实模型宿主测试与可信 CI Gate。V0.3：其他 Agent Adapters、NPM 分发、企业审批、MCP / 可视化平台。
+V0.3 候选版保留本地单任务流程，支持独立部署团队服务。正式发布、组织身份接入及仓库保护由管理员控制。
 
 现阶段请按 `docs/09-delivery/compatibility.md` 的实测级别评估，**不要据此认为全部 14 种工具已经兼容。**

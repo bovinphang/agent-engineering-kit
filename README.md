@@ -2,7 +2,9 @@
 
 An **evidence-driven, cross-agent AI-native software engineering workflow toolkit** for greenfield projects and existing software repositories.
 
-**Status:** v0.2.0 local integration beta. TypeScript CLI, state machine, requirements/task contracts, quality evidence, and Codex / Claude Code / Cursor Skill installer are implemented and locally tested. **Live agent-host compatibility is not yet verified.**
+V0.3.0-rc.0 adds team approvals, a web console, read-only MCP and CI verification. See the [host matrix](docs/09-delivery/compatibility.md) for live test coverage.
+
+[团队接入](docs/09-delivery/v0.3-team.md) · [服务端](apps/server/README.md) · [Web](apps/web/README.md) · [升级与回滚](docs/09-delivery/v0.3-package.md)
 
 Read [the comprehensive Chinese guide](README.zh-CN.md), [quick start](docs/09-delivery/quickstart.md), [compatibility](docs/09-delivery/compatibility.md), and [security model](docs/07-verification/security-model.md).
 
@@ -20,7 +22,7 @@ node ./bin/ai-engineering.mjs start "Add batch attachment downloads to the mail 
 
 Ask the host Agent: “Use `ai-start` to implement this feature.” The host does the LLM work; AEK validates stage transitions, contracts, traceability, and test evidence.
 
-Supported install targets in v0.2: `codex`, `claude`, `cursor`. AEK never overwrites an existing rule or Skill during installation. It does not manage production deployment.
+Install targets include codex, claude, cursor, opencode and gemini. Only codex, claude and cursor have execution adapters.
 
 ## Development
 
@@ -48,4 +50,4 @@ node bin/ai-engineering.mjs agent-check cursor
 node bin/ai-engineering.mjs drive --project /path/to/feature-repo --agent codex --reviewer claude --allow-agent-exec --allow-writes --allow-tests --auto-commit --max-fix-attempts 2
 ```
 
-See [host acceptance guide](docs/09-delivery/v0.2-live-agent-acceptance.md), [runtime architecture and security](docs/03-architecture/v0.2-agent-runtime.md), and [local verification report](docs/09-delivery/v0.2-verification-report.md). **The three commercial Agent CLIs were not installed in the build environment.** Subprocess protocol tests and a fully simulated Agent E2E passed; a live model-driven E2E remains a user-environment acceptance dependency.
+See [host acceptance guide](docs/09-delivery/v0.2-live-agent-acceptance.md), [runtime architecture and security](docs/03-architecture/v0.2-agent-runtime.md), and [local verification report](docs/09-delivery/v0.2-verification-report.md).

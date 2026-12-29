@@ -1,6 +1,6 @@
 {
   "name": "agent-engineering-kit",
-  "version": "0.2.0",
+  "version": "0.3.0-rc.0",
   "private": false,
   "type": "module",
   "description": "Evidence-driven, cross-agent AI-native software engineering workflow toolkit",

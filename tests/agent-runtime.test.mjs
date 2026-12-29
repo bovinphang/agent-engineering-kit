@@ -338,6 +338,24 @@ test('Codex JSONL parser accepts completed final answer but rejects a failed tur
  assert.notEqual(second.exitCode,0);
 });
 
+test('Codex accepts recovered timeout notices only with a subsequent answer and successful turn',async()=>{
+ const root=await temp();await initProject(root,{});await startRun(root,'Codex retry');
+ const retry={type:'error',message:'Reconnecting... 2/5 (request timed out)'};
+ const answer={type:'item.completed',item:{type:'agent_message',text:'Actual answer'}};
+ const done={type:'turn.completed'};
+ for(const [events,expected] of [
+   [[retry,{...retry,message:'Reconnecting... 5/5 (request timed out)'},answer,done],0],
+   [[retry,answer],65],[[answer,retry,done],65],[[answer,done,retry],65],
+   [[retry,answer,{type:'turn.failed'},done],65],
+   [[{...retry,message:'Reconnecting... 2/5 (request timed out) failed'},answer,done],65],
+   [[{...retry,message:'Authentication failed'},answer,done],65],
+ ]){
+   const binary=await fakeAgent(await temp(),events.map(e=>JSON.stringify(e)).join('\n'));
+   const result=await runAgentStage(root,'codex',{binary:process.execPath,binaryArgs:[binary],allowExec:true});
+   assert.equal(result.exitCode,expected,JSON.stringify(events));
+ }
+});
+
 test('independent reviewer must not modify even its isolated checkout',async()=>{
  const root=await readyReview();const folder=await temp();
  const file=join(folder,'bad-reviewer.mjs');

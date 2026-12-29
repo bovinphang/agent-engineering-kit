@@ -3,15 +3,28 @@ import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { exists, sha256 } from '../../core/src/io.js';
 
-export type Agent='codex'|'claude'|'cursor';
+export const installTargets=['codex','claude','cursor','opencode','gemini'] as const;
+export type Agent=typeof installTargets[number];
 interface InstallResult{actions:string[];conflicts:string[];skipped:string[]}
 const packageRoot=resolve(dirname(fileURLToPath(import.meta.url)),'../../../../');
-const skillRoot=(agent:Agent)=>agent==='claude'?'.claude/skills':agent==='cursor'?'.cursor/skills':'.agents/skills';
+const skillRoot=(agent:Agent)=>agent==='codex'?'.agents/skills':`.${agent}/skills`;
 const RULES={
   codex:{path:'AGENTS.md',content:'# AI-Native Engineering\n\nUse the ai-start skill for new software tasks and the ai-resume skill for ongoing runs. Before editing, inspect .ai-engineering/state.json and the task contract. Never assert a gate passed without `aek verify --allow-exec` and `aek advance`. For independent review use a fresh Agent context. Production changes require explicit approval.\n'},
   claude:{path:'CLAUDE.md',content:'# AI-Native Engineering\n\nUse /ai-start for new software tasks or /ai-resume to continue. Follow stage prompts stored under .ai-engineering/prompts/. Run the aek CLI for deterministic checks. Never self-approve independent review. Never deploy production without human authorization.\n'},
   cursor:{path:'.cursor/rules/ai-engineering.mdc',content:'---\ndescription: Use the AI-Native Engineering workflow for all structured software development changes\nalwaysApply: true\n---\n\nFor development tasks invoke ai-start or ai-resume from .cursor/skills. Follow .ai-engineering/prompts and stage gates via aek CLI. Review must be separate context; deployment requires approval.\n'}
 };
+const ruleFor=(agent:Agent)=>agent==='opencode'?RULES.codex:
+  agent==='gemini'?{path:'GEMINI.md',content:RULES.codex.content}:RULES[agent];
+
+// Only share ownership of AGENTS.md when AEK originally installed it.
+async function peerOwnsRule(root:string,agent:Agent):Promise<boolean>{
+  if(agent!=='codex'&&agent!=='opencode')return false;
+  const peer=agent==='codex'?'opencode':'codex';
+  const manifest=join(root,'.ai-engineering/install-manifests',`${peer}.json`);
+  if(!await exists(manifest))return false;
+  const tracked=JSON.parse(await readFile(manifest,'utf8')) as {files:{path:string;sha256:string}[]};
+  return tracked.files.some(item=>item.path===RULES.codex.path&&item.sha256===sha256(RULES.codex.content));
+}
 async function walk(dir:string):Promise<string[]>{
   const result:string[]=[];
   for(const entry of await readdir(dir,{withFileTypes:true})){
@@ -42,7 +55,7 @@ async function safeInstall(root:string,files:{target:string;content:string}[],dr
   return {actions,conflicts,skipped};
 }
 export async function installAgent(root:string,agent:Agent,options:{dryRun?:boolean}={}):Promise<InstallResult>{
-  if(!['codex','claude','cursor'].includes(agent))throw new Error(`Unsupported agent: ${agent}`);
+  if(!installTargets.includes(agent))throw new Error(`Unsupported agent: ${agent}`);
   if(!await exists(join(resolve(root),'.ai-engineering/config.json')))throw new Error('Run `aek init` before install');
   const files:{target:string;content:string}[]=[];
   const skills=await walk(join(packageRoot,'skills'));
@@ -62,14 +75,18 @@ export async function installAgent(root:string,agent:Agent,options:{dryRun?:bool
       files.push({target:`.ai-engineering/${component}/${path}`,content:await readFile(file,'utf8')});
     }
   }
-  files.push({target:RULES[agent].path,content:RULES[agent].content});
+  const rule=ruleFor(agent);
+  files.push({target:rule.path,content:rule.content});
   const result=await safeInstall(root,files,!!options.dryRun);
-  if(!options.dryRun && result.actions.length){
+  const shared=!options.dryRun&&result.skipped.includes(rule.path)&&await peerOwnsRule(root,agent);
+  if(!options.dryRun && (result.actions.length||shared)){
     const folder=join(root,'.ai-engineering/install-manifests');
     await mkdir(folder,{recursive:true});
     const manifest=join(folder,`${agent}.json`);
     const prior=await exists(manifest)?JSON.parse(await readFile(manifest,'utf8')) as {files:{path:string;sha256:string}[]}:{files:[]};
     const byPath=new Map(prior.files.map(item=>[item.path,item]));
+    if(shared)byPath.set(rule.path,{path:rule.path,sha256:sha256(rule.content)});
+    if(!result.actions.length&&prior.files.length===byPath.size)return result;
     for(const file of files){if(result.actions.includes(file.target) && !file.target.startsWith('.ai-engineering/'))byPath.set(file.target,{path:file.target,sha256:sha256(file.content)});}
     await writeFile(manifest,JSON.stringify({files:[...byPath.values()]},null,2)+'\n');
   }
@@ -77,7 +94,7 @@ export async function installAgent(root:string,agent:Agent,options:{dryRun?:bool
 }
 
 export async function verifyAgentInstallation(root:string,agent:Agent):Promise<{ok:boolean;missing:string[];modified:string[];skillsFound:number}>{
-  if(!['codex','claude','cursor'].includes(agent))throw new Error(`Unsupported agent: ${agent}`);
+  if(!installTargets.includes(agent))throw new Error(`Unsupported agent: ${agent}`);
   const missing:string[]=[],modified:string[]=[];
   let skillsFound=0;
   const expected=await walk(join(packageRoot,'skills'));
@@ -88,12 +105,14 @@ export async function verifyAgentInstallation(root:string,agent:Agent):Promise<{
     if((await readFile(dest,'utf8'))!==(await readFile(file,'utf8')))modified.push(relativeDest);
     else skillsFound++;
   }
-  const rule=join(root,RULES[agent].path);
-  if(!await exists(rule))missing.push(RULES[agent].path);
+  const rule=ruleFor(agent);
+  const target=join(root,rule.path);
+  if(!await exists(target))missing.push(rule.path);
+  else if((await readFile(target,'utf8'))!==rule.content)modified.push(rule.path);
   return {ok:!missing.length&&!modified.length,missing,modified,skillsFound};
 }
 export async function uninstallAgent(root:string,agent:Agent,options:{dryRun?:boolean}={}):Promise<InstallResult>{
-  if(!['codex','claude','cursor'].includes(agent))throw new Error('Unsupported agent');
+  if(!installTargets.includes(agent))throw new Error('Unsupported agent');
   const manifest=join(root,'.ai-engineering/install-manifests',`${agent}.json`);
   const actions:string[]=[],conflicts:string[]=[],skipped:string[]=[];
   if(!await exists(manifest))return {actions,conflicts,skipped:['No tracked installed files']};
@@ -104,6 +123,7 @@ export async function uninstallAgent(root:string,agent:Agent,options:{dryRun?:bo
     if(!await exists(dest)){skipped.push(item.path);continue;}
     // Never delete user modifications; ownership by our manifest is not permission to override content.
     if(sha256(await readFile(dest))!==item.sha256){conflicts.push(item.path);continue;}
+    if(item.path===RULES.codex.path&&await peerOwnsRule(root,agent)){skipped.push(item.path);continue;}
     actions.push(item.path);
     if(!options.dryRun){const {unlink}=await import('node:fs/promises');await unlink(dest);}
   }

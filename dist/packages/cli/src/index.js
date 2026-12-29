@@ -1,21 +1,23 @@
+import { syncCandidate } from '../../core/src/engine.js';
+import { serve, query } from '../../core/src/mcp.js';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { initProject, startRun, getStatus, resume, advance, addQuestion, recordAnswer, verifyTasks, submitReview, canDeliver, approve, loadContracts } from '../../core/src/engine.js';
 import { validateContracts } from '../../core/src/validation.js';
-import { installAgent, uninstallAgent, verifyAgentInstallation } from '../../adapters/src/install.js';
+import { installAgent, uninstallAgent, verifyAgentInstallation, installTargets } from '../../adapters/src/install.js';
 import { readTextOrEmpty } from '../../core/src/io.js';
 import { detectHost, runAgentStage, runIndependentReview } from '../../agents/src/runtime.js';
 import { driveWorkflow } from '../../agents/src/drive.js';
 import { enableTechnologyProfiles, getEnabledTechnologyProfiles, listTechnologyProfiles, loadTechnologyCatalog } from '../../core/src/technology-profiles.js';
-const help = `AI-Native Engineering Kit (aek) v0.2.0
+const help = `AI-Native Engineering Kit (aek) v0.3.0-rc.0
 Usage: aek <command> [arguments] [--project <path>]
   init [--kind greenfield|feature] [--risk standard|regulated] [--dry-run]
   profile list                            List technology profiles and enabled status
   profile show <id> | --enabled           Show a profile or all enabled profiles with guides
   profile enable <id>...                  Enable technology profiles for an initialized project
-  install codex|claude|cursor [--dry-run]   Install skills & rules (existing files untouched)
-  uninstall codex|claude|cursor [--dry-run]  Remove only unchanged installed files
-  adapter-check codex|claude|cursor          Verify skill/rule assets; not host smoke test
+  install ${installTargets.join('|')} [--dry-run]   Install skills & rules (existing files untouched)
+  uninstall ${installTargets.join('|')} [--dry-run]  Remove only unchanged installed files
+  adapter-check ${installTargets.join('|')}          Verify skill/rule assets; not host smoke test
   start "Natural-language requirement" [--mode greenfield|feature]
   status | resume                         Recover current stage and pending questions
   advance                                 Validate stage gate, advance on success
@@ -34,6 +36,9 @@ Usage: aek <command> [arguments] [--project <path>]
                                           Run independent read-only review in a fresh Git worktree
   drive --agent codex --reviewer claude --allow-agent-exec --allow-writes --allow-tests [--auto-commit]
                                           Resume auto-workflow until decision, safety gate, failure or completion
+  team-sync --ci-run ID --sequence N --version N --implementers ID,ID
+  team-status                             Read current team delivery gate
+  mcp                                     Serve read-only team queries over stdio
   doctor                                  Show environment and workflow status
 
 Read docs/09-delivery/quickstart.md for full instructions.
@@ -41,6 +46,11 @@ Read docs/09-delivery/quickstart.md for full instructions.
 const getOption = (args, name, defaultValue) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : defaultValue; };
 const flags = (args) => args.filter((x, i) => !x.startsWith('--') && (i === 0 || !args[i - 1]?.startsWith('--')));
 const out = (data) => console.log(typeof data === 'string' ? data : JSON.stringify(data, null, 2));
+function executionAgent(name) {
+    if (name === 'codex' || name === 'claude' || name === 'cursor')
+        return name;
+    throw new Error(`Unsupported CLI agent: ${name}`);
+}
 async function runProfileCommand(args) {
     let project;
     const positionals = [];
@@ -105,6 +115,13 @@ export async function main(args) {
     const positional = flags(args).slice(1);
     const dryRun = args.includes('--dry-run');
     switch (command) {
+        case 'mcp': return serve(root);
+        case 'team-status':
+            out(await query(root, 'project_status'));
+            return;
+        case 'team-sync':
+            out(await syncCandidate(root, getOption(args, '--ci-run') ?? '', Number(getOption(args, '--sequence')), Number(getOption(args, '--version')), (getOption(args, '--implementers') ?? '').split(',')));
+            return;
         case 'help':
         case '-h':
         case '--help':
@@ -165,10 +182,10 @@ export async function main(args) {
             return;
         }
         case 'agent-check':
-            out(await detectHost(positional[0], { binary: getOption(args, '--binary') }));
+            out(await detectHost(executionAgent(positional[0]), { binary: getOption(args, '--binary') }));
             return;
         case 'agent-stage': {
-            const result = await runAgentStage(root, positional[0], {
+            const result = await runAgentStage(root, executionAgent(positional[0]), {
                 allowExec: args.includes('--allow-agent-exec'), allowWrites: args.includes('--allow-writes'),
                 binary: getOption(args, '--binary'), timeoutMs: Number(getOption(args, '--timeout-ms', '180000'))
             });
@@ -178,15 +195,15 @@ export async function main(args) {
             return;
         }
         case 'agent-review': {
-            out(await runIndependentReview(root, positional[0], {
+            out(await runIndependentReview(root, executionAgent(positional[0]), {
                 allowExec: args.includes('--allow-agent-exec'), binary: getOption(args, '--binary'),
                 timeoutMs: Number(getOption(args, '--timeout-ms', '180000'))
             }));
             return;
         }
         case 'drive': {
-            const result = await driveWorkflow(root, getOption(args, '--agent', 'codex'), {
-                reviewer: getOption(args, '--reviewer', 'claude'),
+            const result = await driveWorkflow(root, executionAgent(getOption(args, '--agent', 'codex')), {
+                reviewer: executionAgent(getOption(args, '--reviewer', 'claude')),
                 allowExec: args.includes('--allow-agent-exec'), allowWrites: args.includes('--allow-writes'),
                 allowTests: args.includes('--allow-tests'), autoCommit: args.includes('--auto-commit'),
                 maxStages: Number(getOption(args, '--max-stages', '12')), maxFixAttempts: Number(getOption(args, '--max-fix-attempts', '2')), timeoutMs: Number(getOption(args, '--timeout-ms', '180000'))
@@ -202,7 +219,7 @@ export async function main(args) {
                 stage = (await getStatus(root)).currentStage;
             }
             catch { }
-            out({ node: process.version, project: root, stage, skills: ['codex', 'claude', 'cursor'], execution: 'local Agent subprocess invocation supported, requires installed and authenticated CLI', hostSmoketest: 'not executed in build environment' });
+            out({ node: process.version, project: root, stage, skills: installTargets, executionAgents: ['codex', 'claude', 'cursor'], execution: 'local Agent subprocess invocation supported, requires installed and authenticated CLI', hostSmoketest: 'not executed in build environment' });
             return;
         }
         default: throw new Error(`Unknown command: ${command}\n${help}`);

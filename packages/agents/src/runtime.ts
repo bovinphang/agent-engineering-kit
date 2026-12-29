@@ -31,7 +31,7 @@ export function agentInvocation(agent:CliAgent,prompt:string,writes:boolean):Age
   if(!Object.hasOwn(binaries,agent))throw new Error(`Unsupported CLI agent: ${agent}`);
   if(agent==='codex')return {binary:binaries[agent],args:['exec','--json','--sandbox',writes?'workspace-write':'read-only','--ephemeral',prompt]};
   if(agent==='claude')return {binary:binaries[agent],args:['-p','--output-format','json','--permission-mode',writes?'acceptEdits':'plan',
-    ...(writes?['--disallowedTools','Bash']:[]),prompt]};
+    ...(writes?['--disallowedTools','Bash','--']:[]),prompt]};
   return {binary:binaries[agent],args:['-p',...(writes?['--force']:[]),'--output-format','json',prompt]};
 }
 function redact(input:string):string{
@@ -60,9 +60,12 @@ async function runProcess(inv:AgentInvocation,cwd:string,options:AgentOptions):P
  const key=inv.binary==='codex'?'CODEX_API_KEY':inv.binary==='claude'?'ANTHROPIC_API_KEY':inv.binary==='cursor-agent'?'CURSOR_API_KEY':undefined;
  if(key&&process.env[key])env[key]=process.env[key];
  Object.assign(env,options.env??{});env.AEK_AGENT_SESSION='1';
+ // Windows npm shims require a shell. Prefer the native executable installed alongside Node.
+ const nativeClaude=join(dirname(process.execPath),'node_modules','@anthropic-ai','claude-code','bin','claude.exe');
+ const executable=options.binary??(process.platform==='win32'&&inv.binary==='claude'&&await exists(nativeClaude)?nativeClaude:inv.binary);
  return new Promise(resolveResult=>{
   let stdout='',stderr='',truncated=false,timedOut=false,closed=false;
-  const child=spawn(options.binary??inv.binary,[...(options.binaryArgs??[]),...inv.args],{cwd,env,shell:false,windowsHide:true,stdio:['ignore','pipe','pipe']});
+  const child=spawn(executable,[...(options.binaryArgs??[]),...inv.args],{cwd,env,shell:false,windowsHide:true,stdio:['ignore','pipe','pipe']});
   const store=(value:Buffer,kind:'stdout'|'stderr')=>{
    const previous=kind==='stdout'?stdout:stderr;const chunk=value.toString('utf8');
    if(previous.length+chunk.length>262144)truncated=true;
@@ -86,8 +89,13 @@ function parseFinal(agent:CliAgent,stdout:string):string{
     let failed=false;let message='';let completed=false;
     for(const line of stdout.split('\n').filter(Boolean)){
       let ev:Record<string,unknown>;try {ev=JSON.parse(line) as Record<string,unknown>;}catch{continue;}
+      // Codex can recover from a WebSocket timeout over HTTPS. Require fresh
+      // evidence of both the answer and turn completion after the last retry.
+      if(ev.type==='error'&&typeof ev.message==='string'&&/^Reconnecting\.\.\. [1-5]\/5 \(request timed out\)$/.test(ev.message)){
+        message='';completed=false;continue;
+      }
       if(ev.type==='turn.failed'||ev.type==='error')failed=true;
-      if(ev.type==='turn.completed')completed=true;
+      if(ev.type==='turn.completed')completed=!!message.trim();
       if(ev.type==='item.completed'){
         const item=ev.item as Record<string,unknown>|undefined;
         if(item?.type==='agent_message'&&typeof item.text==='string')message=item.text;
@@ -123,7 +131,7 @@ async function promptForStage(root:string,stage:Stage,goal:string):Promise<strin
 }
 export async function detectHost(agent:CliAgent,options:{binary?:string}={}):Promise<{agent:CliAgent;available:boolean;version:string;binary:string}>{
  const binary=options.binary??binaries[agent];
- const r=await runProcess({binary,args:['--version']},process.cwd(),{binary,timeoutMs:6000});
+ const r=await runProcess({binary,args:['--version']},process.cwd(),{binary:options.binary,timeoutMs:6000});
  return {agent,available:r.exitCode===0,version:(r.stdout||r.stderr).trim().slice(0,160),binary};
 }
 export async function runAgentStage(root:string,agent:CliAgent,options:AgentOptions={}):Promise<{agent:CliAgent;stage:Stage;exitCode:number;artifactProduced:boolean;logPath:string;summary:string;pendingDecisions:string[]}>{

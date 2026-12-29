@@ -305,14 +305,14 @@ test('installer refuses symlinked skill target directories',async()=>{
  const root=await tmp();await initProject(root,{});
  await mkdir(join(root,'.agents'),{recursive:true});
  const {symlink}=await import('node:fs/promises');
- const external=await tmp();await symlink(external,join(root,'.agents/skills'),'dir');
+ const external=await tmp();await symlink(external,join(root,'.agents/skills'),process.platform==='win32'?'junction':'dir');
  await assert.rejects(installAgent(root,'codex',{}),/symlink/);
 });
 
 test('init refuses symlinked internal project directory to prevent writing outside repo',async()=>{
  const root=await tmp();const external=await tmp();
  const {symlink}=await import('node:fs/promises');
- await symlink(external,join(root,'.ai-engineering'),'dir');
+ await symlink(external,join(root,'.ai-engineering'),process.platform==='win32'?'junction':'dir');
  await assert.rejects(initProject(root,{}),/symlink|unsafe/i);
  await assert.rejects(readFile(join(external,'config.json'),'utf8'));
 });
