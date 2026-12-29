@@ -168,7 +168,8 @@ const result = await execute(root, command, task.verification.timeout_ms);
 - [x] **更新面对用户的文档。** PRD 增加本次五类及首版基线。快速入门加入 `aek profile list`、`aek profile show android`、`aek profile enable android c-cpp`、`aek profile show --enabled`、`aek verify --allow-exec`，解释应提交项目配置，列出 Windows Gradle 验证结果和可选契约超时。说明已安装的技能可以直接运行 `aek profile show --enabled`。需要更新技能文件时先查看 `aek uninstall <agent> --dry-run`，按现有文档处理自定义文件，再重新安装。发行说明链接各包的真实验证状态。
 - [x] Android Linux Wrapper 已通过 Kotlin/Compose 和 Java/Views 两套样例的 Debug 构建与 JVM 单测。HarmonyOS 模拟器直接运行 Hypium 通过 1/1。
 - [x] Android 官方 Java/Views 存量工程适配后测试通过 9/9，HarmonyOS 模拟器解锁后通过 AEK 验证。
-- [ ] 补测 iOS SwiftUI 模拟器、UIKit/Objective-C、Android 设备测试及 iOS、HarmonyOS 真机测试。主机和样例要求见[实际验收记录](../../09-delivery/technology-profile-packs-verification.md)。
+- [x] Android 11 模拟器界面测试通过 1/1，SwiftUI 模拟器单测和 UI 测试通过 2/2，UIKit/Objective-C 存量工程通过 73/73。
+- [ ] 补测 iOS、HarmonyOS 真机测试。当前暂无已配置调试签名的专用真机。主机和样例要求见[实际验收记录](../../09-delivery/technology-profile-packs-verification.md)。
 - [x] Ubuntu 上运行 `npm run check`，77 项通过、2 项按平台跳过。Windows 上通过 `npm run lint`、`npm run typecheck`、`npm pack --dry-run --ignore-scripts` 和 `git diff --check`，复核打包冒烟与工具链证据。交付提交使用 `docs: 发布五类 Profile Packs 使用和验收说明`。
 
 ## 交付检查

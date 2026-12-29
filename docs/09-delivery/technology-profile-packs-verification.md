@@ -1,13 +1,13 @@
 # 技术栈 Profile Packs 验收记录
 
-首次验收日期为 2026-12-04，移动端于 2026-12-28、2026-12-29 补测，CLI 包版本为 0.2.0。五份指南均通过 npm 归档验证，四套样例用各自真实工具链运行并通过 AEK 验证门禁。
+首次验收日期为 2026-12-04，移动端于 2026-12-28、2026-12-29 补测，CLI 包版本为 0.2.0。五份指南均通过 npm 归档验证，五类样例用各自真实工具链运行并通过 AEK 验证门禁。
 
 | 包 | 首版样例结果 |
 | --- | --- |
 | [typescript](#typescript) | Windows 上类型检查、构建和 Node 单测通过。 |
 | [c-cpp](#c-cpp) | Windows 上 CMake 配置、C11/C++17 构建和 CTest 通过。 |
-| [android](#android) | Windows 上 Gradle Wrapper JAR 构建 Debug APK 并通过 Kotlin JVM 单测。Linux Wrapper 下 Compose 和 Java/Views 样例均通过。官方 BasicSample 适配后 JVM 测试通过 9/9。设备待验证。 |
-| [ios](#ios) | 指南已随包验证。受验收主机环境限制，SwiftUI 模拟器基线、真机和 UIKit/Objective-C 待验证。 |
+| [android](#android) | Windows 上 Gradle Wrapper JAR 构建 Debug APK 并通过 Kotlin JVM 单测。Linux Wrapper 下 Compose 和 Java/Views 样例均通过。官方 BasicSample 适配后 JVM 测试通过 9/9。Android 11 模拟器界面测试通过 1/1。 |
+| [ios](#ios) | UIKit/Objective-C 存量工程通过 73/73。SwiftUI 模拟器通过 2/2，真机待验证。 |
 | [harmonyos](#harmonyos) | Windows 上 Hvigor 构建 Stage 应用的未签名 HAP 并通过 ArkTS 本地单测。模拟器 AEK 验证通过，Hypium 通过 1/1，真机待验证。 |
 
 ## npm 发行包
@@ -36,7 +36,7 @@ node <临时目录>/package/bin/ai-engineering.mjs profile show --enabled
 2. 运行 `aek start "验证技术栈样例" --mode feature`，依次编写 `docs/01-requirements/analysis.md`、`docs/01-requirements/spec.md` 和 `docs/03-architecture/design.md`，每完成一项运行 `aek advance`。Spec 使用 `## FR-001 样例通过验证` 和 `AC-FR-001-01: 样例构建成功且断言通过。`。
 3. 复制 AEK 发行目录中的 `templates/contracts/task-contract.json` 至 `docs/06-tasks/contracts/TASK-001.json`。引用上述 FR 和 AC，将 `allowed_paths` 设为实际修改的样例源码与测试范围，并把下文的参数数组按顺序写入 `verification.commands`。运行 `aek contract-check` 和 `aek advance`，将分析、规格、设计和批准的契约单独提交。
 4. 再单独提交样例的源码或测试改动，确保最后一笔提交只包含 `allowed_paths` 内的文件。验证器以 `HEAD` 的提交差异审计改动范围。运行 `aek advance` 进入验证。
-5. 在干净工作区运行 `aek verify --allow-exec`，查看日志和构建产物，再运行 `aek advance`。四套实测样例均进入 `review`。首次验收只有 Android 签名验证使用 600000 毫秒的超时，其余三套按默认 30000 毫秒运行。复测可按工具链实际耗时设置 `verification.timeout_ms`。下文的日志相对于各自样例根目录，取自 `.ai-engineering/state.json` 中的命令证据。每次复测产生新的日志文件名。
+5. 在干净工作区运行 `aek verify --allow-exec`，查看日志和构建产物，再运行 `aek advance`。五类实测样例均进入 `review`。首次验收只有 Android 签名验证使用 600000 毫秒的超时，其余三套按默认 30000 毫秒运行。复测可按工具链实际耗时设置 `verification.timeout_ms`。下文的日志相对于各自样例根目录，取自 `.ai-engineering/state.json` 中的命令证据。每次复测产生新的日志文件名。
 
 ## TypeScript
 
@@ -113,7 +113,9 @@ node <临时目录>/package/bin/ai-engineering.mjs profile show --enabled
 | Kotlin/Compose `f26038f` | 8708828 | `addsTwoNumbers` 1/1 | 0 | 143851 ms | `.ai-engineering/evidence/2edabf06-e245-4682-a1c3-6e2b78aacfb4.log` |
 | Java/Views `c7bbe6e` | 842538 | `addsIntegers` 1/1 | 0 | 145586 ms | `.ai-engineering/evidence/55d72d94-4d43-433a-8031-e163e5c7c066.log` |
 
-- **设备测试待验证。** 准备 Android 模拟器或已连通的真机，在 `app/src/androidTest` 添加可执行断言，用同一 Wrapper 入口运行 `:app:connectedDebugAndroidTest`，核对 `app/build/outputs/androidTest-results/connected/`。
+### Android 模拟器
+
+[2026-12-29 设备测试运行记录](https://github.com/bovinphang/agent-engineering-kit/actions/runs/52461682653)使用 [Java/Views 工程](https://github.com/bovinphang/agent-engineering-kit/tree/6d929ea/android-sample)、Ubuntu、Temurin 21、Gradle 9.1.0 和 Android 11（API 30，default x86_64）。先前系统镜像无法加载旧版 InstrumentationTestRunner，改用 AndroidX Test Runner 1.6.2 和 Core 1.6.1。执行 `./gradlew --no-daemon :app:assembleDebug :app:connectedDebugAndroidTest` 退出 0。ActivityScenario 启动 MainActivity 后断言 TextView 显示 5，`app/build/outputs/androidTest-results/connected/` 的 XML 经脚本核对，`testDisplayedResult` 通过 1/1。该次为直接 Gradle 验证。
 
 ### Java/Views 存量工程
 
@@ -123,7 +125,7 @@ node <临时目录>/package/bin/ai-engineering.mjs profile show --enabled
 
 ## iOS
 
-**SwiftUI 模拟器基线待验证。** 本次 Windows 主机缺少 macOS、Xcode、iOS SDK 和模拟器运行时。补测时记录 `sw_vers`、`xcodebuild -version`、SDK 和模拟器型号与版本。在 Xcode 创建 SwiftUI iOS App `ProfileSample`，启用 Unit Test target 和共享 scheme。添加可由应用访问的加法函数，并在测试 target 中用 `XCTAssertEqual(add(2, 3), 5)` 验证结果。忽略 `.build/` 和 Xcode 的 `xcuserdata/`。
+**SwiftUI 模拟器基线通过。** [2026-12-29 第二次运行](https://github.com/bovinphang/agent-engineering-kit/actions/runs/52462293665/attempts/2)使用 macOS 26.7.3、Xcode 26.6、iOS SDK 26.5 和 iPhone 17 Pro（iOS 26.4.1）。在[独立分支样例](https://github.com/bovinphang/agent-engineering-kit/tree/d84fa8b/ios-sample)运行 `xcodegen generate` 创建 SwiftUI App `ProfileSample`、单元测试与 UI 测试 target 和共享 scheme。添加可由应用访问的加法函数，并在测试 target 中用 `XCTAssertEqual(ProfileSample.add(2, 3), 5)` 验证结果。忽略 `.build/` 和 Xcode 的 `xcuserdata/`。
 
 先列出工程中的 scheme 和该 scheme 支持的运行目标，用实际模拟器 ID 替换以下占位符。在新样例中执行测试，复测时使用尚不存在的结果包路径。根据 Xcode 实测耗时设置 `verification.timeout_ms`。
 
@@ -140,10 +142,22 @@ node <临时目录>/package/bin/ai-engineering.mjs profile show --enabled
 ]
 ~~~
 
-预期生成 `.build/xcode/Build/Products/` 下的模拟器构建产物和 `.build/profile.xcresult` 测试结果包。补测时用 Xcode 查看实际执行及通过的测试数，并记录 AEK 退出码和日志路径。
+先运行列表和目标查询，契约仅执行 `xcodebuild test`，超时 900000 ms。首次编译时 `add` 与 XCTestCase 的方法同名，改用模块限定名后 AEK 验证退出 0 并进入 `review`。`.ai-engineering/evidence/6fa42a3d-b4e3-47ad-9e30-6cbf4193a3c5.log` 仅保留部分构建输出。以 `xcrun xcresulttool get test-results summary --path .build/profile.xcresult` 核对结果，2/2 通过，失败和跳过均为 0。下载的 `simulator-results` 结果包中包含加法单测 `testTwoPlusThree` 和验证界面显示 5 的 `testSum`。
 
-- **UIKit/Objective-C 存量工程待验证。** 使用含 UIKit 和 Objective-C 的工程，按实际 workspace 或 project 及 scheme 重跑模拟器测试，覆盖 Objective-C 源码或 Swift 桥接入口。
-- **真机及 UI 测试待验证。** 准备设备、项目要求的签名配置，以及可运行的 UI Test target，按相应 scheme 和设备 destination 执行，记录结果包及设备信息。
+### UIKit/Objective-C 存量工程
+
+[2026-12-29 验收运行](https://github.com/bovinphang/agent-engineering-kit/actions/runs/52460881305)使用 [PureLayout 固定版本](https://github.com/PureLayout/PureLayout/tree/8849cc9918c4d72c072cd4dd3827c2c1025697ab)、macOS 26.7.3、Xcode 26.6、iOS SDK 26.5 和 iPhone 17 Pro 模拟器（iOS 26.4.1）。旧 Demo 依赖部署目标为 iOS 11 及以上时被隐藏的布局方法。仅在 CI 临时副本中将 `ALView+PureLayout.h` 和 `.m` 中对应的 `#if __IPHONE_OS_VERSION_MIN_REQUIRED < __IPHONE_11_0` 改为 `#if 1`，保留原有测试。
+
+~~~sh
+xcodebuild -project PureLayout.xcodeproj -scheme PureLayout_iOS -destination "id=$id" -derivedDataPath .build/xcode -resultBundlePath .build/legacy.xcresult IPHONEOS_DEPLOYMENT_TARGET=15.0 SWIFT_VERSION=5.0 test
+xcrun xcresulttool get test-results summary --path .build/legacy.xcresult
+~~~
+
+直接执行退出 0，结果包 `legacy-results` 显示 73/73 通过，失败和跳过均为 0。
+
+### 真机
+
+**真机测试待验证。** 准备设备、项目要求的签名配置，以及可运行的 UI Test target，按相应 scheme 和设备 destination 执行，记录结果包及设备信息。
 
 ## HarmonyOS
 
