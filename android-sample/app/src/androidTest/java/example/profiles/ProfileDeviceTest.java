@@ -1,19 +1,17 @@
 package example.profiles;
 
-import android.test.ActivityInstrumentationTestCase2;
 import android.widget.TextView;
+import androidx.test.core.app.ActivityScenario;
+import org.junit.Test;
+import static org.junit.Assert.assertEquals;
 
-@SuppressWarnings("deprecation")
-public final class ProfileDeviceTest extends ActivityInstrumentationTestCase2<MainActivity> {
-    public ProfileDeviceTest() {
-        super(MainActivity.class);
-    }
-
-    public void testDisplayedResult() throws Throwable {
-        MainActivity activity = getActivity();
-        runTestOnUiThread(() -> {
-            TextView result = activity.findViewById(R.id.result);
-            assertEquals("5", result.getText().toString());
-        });
+public final class ProfileDeviceTest {
+    @Test public void testDisplayedResult() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            scenario.onActivity(activity -> {
+                TextView result = activity.findViewById(R.id.result);
+                assertEquals("5", result.getText().toString());
+            });
+        }
     }
 }
