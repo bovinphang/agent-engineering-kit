@@ -13,7 +13,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 21
@@ -24,7 +24,10 @@ jobs:
           sdkmanager "system-images;android-30;default;x86_64" "platforms;android-36" "build-tools;36.0.0" "emulator" </dev/null
           sudo chmod g+rw /dev/kvm
           sudo chown "$USER" /dev/kvm
-          echo no | avdmanager create avd -n profile -k "system-images;android-30;default;x86_64"
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd --force -n profile -k "system-images;android-30;default;x86_64"
+          emulator -list-avds | grep -x profile
           emulator -avd profile -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
           curl -fsSL https://services.gradle.org/distributions/gradle-9.1.0-bin.zip -o /tmp/gradle.zip
           echo 'a17ddd85a26b6a7f5ddb71ff8b05fc5104c0202c6e64782429790c933686c806  /tmp/gradle.zip' | sha256sum -c

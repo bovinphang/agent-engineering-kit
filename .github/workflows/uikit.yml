@@ -19,6 +19,7 @@ jobs:
         working-directory: PureLayout
         run: |
           sw_vers
+          sed -i '' 's/^#if __IPHONE_OS_VERSION_MIN_REQUIRED < __IPHONE_11_0/#if 1/' PureLayout/include/ALView+PureLayout.h PureLayout/ALView+PureLayout.m
           xcodebuild -version
           xcrun --sdk iphonesimulator --show-sdk-version
           id=$(xcrun simctl list devices available -j | python3 -c 'import sys,json; print(next(d["udid"] for k,v in json.load(sys.stdin)["devices"].items() if "iOS" in k for d in v if d["name"].startswith("iPhone")))')
