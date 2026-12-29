@@ -19,11 +19,11 @@ jobs:
           java-version: 21
       - working-directory: android-sample
         run: |
-          export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
           test -s "$ANDROID_HOME/licenses/android-sdk-license"
           sdkmanager "system-images;android-30;default;x86_64" "platforms;android-36" "build-tools;36.0.0" "emulator" </dev/null
           sudo chmod g+rw /dev/kvm
-          sudo setfacl -m "u:$USER:rw" /dev/kvm
+          sudo chown "$USER" /dev/kvm
           echo no | avdmanager create avd -n profile -k "system-images;android-30;default;x86_64"
           emulator -avd profile -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
           curl -fsSL https://services.gradle.org/distributions/gradle-9.1.0-bin.zip -o /tmp/gradle.zip
