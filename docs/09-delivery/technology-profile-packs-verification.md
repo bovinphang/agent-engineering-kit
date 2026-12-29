@@ -1,14 +1,14 @@
 # 技术栈 Profile Packs 验收记录
 
-首次验收日期为 2026-12-04，移动端补测日期为 2026-12-28，CLI 包版本为 0.2.0。五份指南均通过 npm 归档验证，四套样例用各自真实工具链运行并通过 AEK 验证门禁。
+首次验收日期为 2026-12-04，移动端于 2026-12-28、2026-12-29 补测，CLI 包版本为 0.2.0。五份指南均通过 npm 归档验证，四套样例用各自真实工具链运行并通过 AEK 验证门禁。
 
 | 包 | 首版样例结果 |
 | --- | --- |
 | [typescript](#typescript) | Windows 上类型检查、构建和 Node 单测通过。 |
 | [c-cpp](#c-cpp) | Windows 上 CMake 配置、C11/C++17 构建和 CTest 通过。 |
-| [android](#android) | Windows 上 Gradle Wrapper JAR 构建 Debug APK 并通过 Kotlin JVM 单测。Linux Wrapper 下 Compose 和 Java/Views 样例均通过。设备和真实存量工程待验证。 |
+| [android](#android) | Windows 上 Gradle Wrapper JAR 构建 Debug APK 并通过 Kotlin JVM 单测。Linux Wrapper 下 Compose 和 Java/Views 样例均通过。官方 BasicSample 适配后 JVM 测试通过 9/9。设备待验证。 |
 | [ios](#ios) | 指南已随包验证。受验收主机环境限制，SwiftUI 模拟器基线、真机和 UIKit/Objective-C 待验证。 |
-| [harmonyos](#harmonyos) | Windows 上 Hvigor 构建 Stage 应用的未签名 HAP 并通过 ArkTS 本地单测。模拟器直接运行 Hypium 通过 1/1。AEK 复测受锁屏阻塞，真机待验证。 |
+| [harmonyos](#harmonyos) | Windows 上 Hvigor 构建 Stage 应用的未签名 HAP 并通过 ArkTS 本地单测。模拟器 AEK 验证通过，Hypium 通过 1/1，真机待验证。 |
 
 ## npm 发行包
 
@@ -114,7 +114,12 @@ node <临时目录>/package/bin/ai-engineering.mjs profile show --enabled
 | Java/Views `c7bbe6e` | 842538 | `addsIntegers` 1/1 | 0 | 145586 ms | `.ai-engineering/evidence/55d72d94-4d43-433a-8031-e163e5c7c066.log` |
 
 - **设备测试待验证。** 准备 Android 模拟器或已连通的真机，在 `app/src/androidTest` 添加可执行断言，用同一 Wrapper 入口运行 `:app:connectedDebugAndroidTest`，核对 `app/build/outputs/androidTest-results/connected/`。
-- **Java/Views 存量工程待验证。** 选有 Wrapper 和 Java 单测的 Views 项目，按实际变体运行 assemble 和 JVM 测试任务，记录测试 XML。
+
+### Java/Views 存量工程
+
+2026-12-29 使用 [Android 官方 BasicSample](https://github.com/android/testing-samples/tree/8c9df3a534ef99e44d481d96c00a5fc1970f7c70/unit/BasicSample)，保留 Java 源码、布局及测试断言。将 AGP 7.3.0-alpha07 升至 9.0.1，compileSdk 从 30 升至 36，清单 package 转为 namespace，保留 minSdk 14 和 targetSdk 30。使用 JUnit 4.13.2。Mockito 4.11.0 缺少旧版 Runner，改用 Mockito 3.12.4、Byte Buddy 和 Agent 1.17.8、Objenesis 3.3。
+
+沿用上文 Linux 环境及离线 Wrapper 命令。临时提交 `4a5f834` 用 AEK `435fcf8` 进入 `review`，退出 0，55945 ms，日志 `.ai-engineering/evidence/b1812b91-0655-4732-ad6f-ea2e4197ec90.log`。Debug APK 为 885188 字节，`app/build/test-results/testDebugUnitTest/` 下的 EmailValidatorTest 通过 7/7、SharedPreferencesHelperTest 通过 2/2，无跳过。结果仅覆盖适配后的构建链。
 
 ## iOS
 
@@ -181,5 +186,23 @@ hdc -t 127.0.0.1:15149 shell aa test -b com.example.myapplication -m entry_test 
 | 应用组装 | 0 | 50465 ms | `.ai-engineering/evidence/0b184104-08c3-482b-97b5-bd1cfa4dc63f.log` |
 | 测试组装 | 0 | 69792 ms | `.ai-engineering/evidence/4db9bc8a-401f-47cb-a508-52f19d74ea8e.log` |
 | 安装与测试 | 1 | 37582 ms | `.ai-engineering/evidence/b2ac94ac-d059-4a60-b725-01b689ebc66a.log` |
+
+**2026-12-29 模拟器复测通过。** 仅在无密码的独立测试实例上执行下列步骤。将上次的 `hypium-result.txt` 移出安装目录，只保留两份 HAP，避免目录安装报错 9568269。
+
+~~~sh
+hdc -t 127.0.0.1:15159 shell power-shell timeout -o 600000
+hdc -t 127.0.0.1:15159 shell power-shell wakeup
+sleep 2
+hdc -t 127.0.0.1:15159 shell uitest uiInput swipe 400 1300 400 100 3200
+sleep 5
+~~~
+
+临时提交 `aaf1c89` 重跑相同契约后进入 `review`。Hypium 的 assertContain 通过 1/1，失败、错误和忽略均为 0，`TestFinished-ResultCode: 0`。已执行 `hdc -t 127.0.0.1:15159 shell power-shell timeout -r` 恢复设置并关闭实例。
+
+| 命令 | 退出码 | 耗时 | AEK 证据 |
+| --- | ---: | ---: | --- |
+| 应用组装 | 0 | 16077 ms | `.ai-engineering/evidence/31687517-c58e-4c66-afbf-855fd1aaa5eb.log` |
+| 测试组装 | 0 | 10840 ms | `.ai-engineering/evidence/12101536-3532-4a19-b72e-a8b99e106e33.log` |
+| 安装与测试 | 0 | 2976 ms | `.ai-engineering/evidence/b4b642b2-0363-44f4-84fc-96a31b896697.log` |
 
 **真机待验证。** 配置调试签名后，在兼容真机上复测并记录设备型号、SDK、测试日志和实际测试数。
