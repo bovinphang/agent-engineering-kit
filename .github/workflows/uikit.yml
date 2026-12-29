@@ -1,0 +1,36 @@
+name: UIKit acceptance
+on:
+  push:
+    branches: [feature/ios-acceptance-20261229]
+    paths: [.github/workflows/uikit.yml]
+permissions:
+  contents: read
+jobs:
+  legacy:
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: PureLayout/PureLayout
+          ref: 8849cc9918c4d72c072cd4dd3827c2c1025697ab
+          persist-credentials: false
+      - name: 测试 Objective-C 布局库
+        working-directory: PureLayout
+        run: |
+          sw_vers
+          xcodebuild -version
+          xcrun --sdk iphonesimulator --show-sdk-version
+          id=$(xcrun simctl list devices available -j | python3 -c 'import sys,json; print(next(d["udid"] for k,v in json.load(sys.stdin)["devices"].items() if "iOS" in k for d in v if d["name"].startswith("iPhone")))')
+          xcrun simctl list devices | grep "$id"
+          xcrun simctl bootstatus "$id" -b
+          xcodebuild -project PureLayout.xcodeproj -scheme PureLayout_iOS -destination "id=$id" -derivedDataPath .build/xcode -resultBundlePath .build/legacy.xcresult IPHONEOS_DEPLOYMENT_TARGET=15.0 SWIFT_VERSION=5.0 test
+          xcrun xcresulttool get test-results summary --path .build/legacy.xcresult | tee result.json
+          python3 -c 'import json; r=json.load(open("result.json")); assert r["passedTests"]>0 and r["failedTests"]==0'
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: legacy-results
+          path: PureLayout/.build/legacy.xcresult
+          include-hidden-files: true
+          retention-days: 7

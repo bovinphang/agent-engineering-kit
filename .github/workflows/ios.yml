@@ -2,6 +2,7 @@ name: iOS acceptance
 on:
   push:
     branches: [feature/ios-acceptance-20261229]
+    paths: [ios-sample/**, .github/workflows/ios.yml]
 permissions:
   contents: read
 jobs:
