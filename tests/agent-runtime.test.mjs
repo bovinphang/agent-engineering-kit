@@ -356,6 +356,29 @@ test('Codex accepts recovered timeout notices only with a subsequent answer and 
  }
 });
 
+test('review cleanup retries a transient EBUSY only for its own temporary path',async t=>{
+ const root=await readyReview(),folder=await temp();
+ const bin=await fakeAgent(folder,reviewOutput);
+ const {default:fs}=await import('node:fs/promises');
+ const {syncBuiltinESMExports}=await import('node:module');
+ const remove=fs.rm;
+ const attempts=[];
+ const mock=t.mock.method(fs,'rm',async (path,options)=>{
+   if(typeof path==='string'&&/^aek-review-[a-z0-9]+$/i.test(path.split(/[\\/]/).at(-1))){
+     attempts.push(path);
+     if(attempts.length===1)throw Object.assign(new Error('temporarily busy'),{code:'EBUSY'});
+   }
+   return remove(path,options);
+ });
+ syncBuiltinESMExports();
+ t.after(()=>{mock.mock.restore();syncBuiltinESMExports();});
+ const result=await runIndependentReview(root,'cursor',{binary:process.execPath,binaryArgs:[bin],allowExec:true});
+ assert.equal(result.passed,true);
+ assert.equal(attempts.length,2);
+ assert.equal(attempts[0],attempts[1]);
+ await assert.rejects(stat(attempts[0]),{code:'ENOENT'});
+ assert.equal(execFileSync('git',['worktree','list','--porcelain'],{cwd:root,encoding:'utf8'}).match(/^worktree /gm).length,1);
+});
 test('independent reviewer must not modify even its isolated checkout',async()=>{
  const root=await readyReview();const folder=await temp();
  const file=join(folder,'bad-reviewer.mjs');

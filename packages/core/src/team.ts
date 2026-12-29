@@ -27,6 +27,7 @@ async function request(path:string,body?:object){
 async function snapshot(root:string,state:Snapshot) {
   if(!/^[\w-]+$/.test(state.id))throw Error('运行 ID 无效');
   const git=(...args:string[])=>execFileSync('git',args,{cwd:root,encoding:'utf8',timeout:5000}).trim();
+  if(git('status','--porcelain=v1','-uall','--','.',':!.ai-engineering'))throw Error('同步前请提交候选改动');
   const config=await readJson<{technologyProfiles?:string[]}>(pathOf(root,'.ai-engineering/config.json'));
   const profiles=config.technologyProfiles??[];
   if(!Array.isArray(profiles)||profiles.some(p=>typeof p!=='string'||!/^[-a-z0-9]+$/.test(p)))throw Error('技术栈配置无效');
@@ -49,11 +50,11 @@ export async function teamGate(root:string,state:Snapshot):Promise<Gate>{
   try{
     const snapshotData=await snapshot(root,state);
     const result=await request('/'+state.id+'/gate');
-    for(const key of ['sha','tree','requirements','config','contract','review'] as const)
+    for(const key of ['sha','branch','tree','requirements','config','contract','review'] as const)
       if(result[key]!==snapshotData[key])throw Error('候选已过期');
     if(typeof result.ok!=='boolean'||typeof result.status!=='string'||!Array.isArray(result.reasons)||
        !result.reasons.every(v=>typeof v==='string')||typeof result.approved!=='number'||typeof result.required!=='number'||
-       result.ok&&(result.reasons.length||result.approved<result.required||result.required<1))throw Error('判定异常');
+       result.ok&&(result.status!=='ready'||result.reasons.length||result.approved<result.required||result.required<1))throw Error('判定异常');
     return {ok:result.ok,status:result.status,reasons:result.reasons,approved:result.approved,required:result.required};
   }catch{
     return {ok:false,status:'unknown',reasons:['无法核验团队候选，请检查同步版本、连接和身份'],approved:0,required:0};

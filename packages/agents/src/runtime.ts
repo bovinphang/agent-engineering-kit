@@ -1,6 +1,7 @@
 import { spawn, execFileSync } from 'node:child_process';
 import { mkdtemp, mkdir, readFile, rm, lstat } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 import { join, resolve, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -187,11 +188,39 @@ function parseReview(text:string,expectedTask:string):ReviewerPayload{
 function git(root:string,args:string[]):string{return execFileSync('git',args,{cwd:root,encoding:'utf8',timeout:10000,stdio:['ignore','pipe','pipe']}).trim();}
 async function freshReviewWorkspace(root:string):Promise<{dir:string;cleanup:()=>Promise<void>}>{
  const dir=await mkdtemp(join(tmpdir(),'aek-review-'));
+ const original=await lstat(dir,{bigint:true});
+ const assertOwned=async()=>{
+   const current=await lstat(dir,{bigint:true}).catch((error:NodeJS.ErrnoException)=>{
+     if(error.code!=='ENOENT')throw error;
+   });
+   if(current&&(!current.isDirectory()||current.dev!==original.dev||current.ino!==original.ino)){
+     throw Error(`Refusing to remove replaced review directory: ${dir}`);
+   }
+ };
+ const removeOwned=async()=>{
+   for(let attempt=0;;attempt++){
+     await assertOwned();
+     try{await rm(dir,{recursive:true,force:true});return;}
+     catch(error){
+       if(attempt>=10||!['EBUSY','EPERM','ENOTEMPTY'].includes((error as NodeJS.ErrnoException).code??''))throw error;
+       await delay(100*(attempt+1));
+     }
+   }
+ };
  try {git(root,['worktree','add','--detach',dir,'HEAD']);}
- catch(error){await rm(dir,{recursive:true,force:true});throw error;}
+ catch(error){await removeOwned();throw error;}
+ const registration=git(dir,['rev-parse','--absolute-git-dir']);
  return {dir,cleanup:async()=>{
+   await assertOwned();
    try{git(root,['worktree','remove','--force',dir]);}
-   finally {await rm(dir,{recursive:true,force:true});}
+   catch(error){
+     // Git for Windows can return 255 after unregistering a still-busy directory.
+     // Never suppress failure when the registration persists or cannot be checked.
+     if(process.platform!=='win32'||(error as {status?:number}).status!==255)throw error;
+     const remaining=await lstat(registration).catch((e:NodeJS.ErrnoException)=>{if(e.code!=='ENOENT')throw e;});
+     if(remaining)throw error;
+   }
+   await removeOwned();
  }};
 }
 export async function runIndependentReview(root:string,agent:CliAgent,options:AgentOptions={}):Promise<{passed:boolean;tasks:string[];transcriptPath:string;agent:CliAgent}>{

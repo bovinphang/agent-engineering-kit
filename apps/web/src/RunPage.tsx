@@ -151,6 +151,7 @@ export function RunPage(props: Props) {
           {run.branch}
         </span>
         <Commit sha={run.sha} />
+        <span>同步序号 {run.sequence} · 版本 {run.version}</span>
         <Badge status={status} />
         <button className="secondary" onClick={verify} disabled={offline || busy || !!run.superseded}>
           <RefreshCw size={15} />

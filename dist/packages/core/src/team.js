@@ -25,6 +25,8 @@ async function snapshot(root, state) {
     if (!/^[\w-]+$/.test(state.id))
         throw Error('运行 ID 无效');
     const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', timeout: 5000 }).trim();
+    if (git('status', '--porcelain=v1', '-uall', '--', '.', ':!.ai-engineering'))
+        throw Error('同步前请提交候选改动');
     const config = await readJson(pathOf(root, '.ai-engineering/config.json'));
     const profiles = config.technologyProfiles ?? [];
     if (!Array.isArray(profiles) || profiles.some(p => typeof p !== 'string' || !/^[-a-z0-9]+$/.test(p)))
@@ -47,12 +49,12 @@ export async function teamGate(root, state) {
     try {
         const snapshotData = await snapshot(root, state);
         const result = await request('/' + state.id + '/gate');
-        for (const key of ['sha', 'tree', 'requirements', 'config', 'contract', 'review'])
+        for (const key of ['sha', 'branch', 'tree', 'requirements', 'config', 'contract', 'review'])
             if (result[key] !== snapshotData[key])
                 throw Error('候选已过期');
         if (typeof result.ok !== 'boolean' || typeof result.status !== 'string' || !Array.isArray(result.reasons) ||
             !result.reasons.every(v => typeof v === 'string') || typeof result.approved !== 'number' || typeof result.required !== 'number' ||
-            result.ok && (result.reasons.length || result.approved < result.required || result.required < 1))
+            result.ok && (result.status !== 'ready' || result.reasons.length || result.approved < result.required || result.required < 1))
             throw Error('判定异常');
         return { ok: result.ok, status: result.status, reasons: result.reasons, approved: result.approved, required: result.required };
     }

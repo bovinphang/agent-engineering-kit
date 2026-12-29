@@ -36,8 +36,11 @@ export const candidateSchema = z.strictObject({
   sha:z.string().regex(/^[a-f0-9]{40}$/), branch:text(255), ciRunId:z.string().regex(/^[1-9]\d{0,18}$/),
   requirements:hash,contract:hash,tree:hash,config:hash,
   profiles:z.array(identifier).max(100),review:hash,reviewPassed:z.boolean(),localReady:z.boolean(),
-  stages:z.record(identifier,text(32)),implementers:z.array(identifier).min(1).max(100)
-})
+  stages:z.record(z.enum(['requirements','spec','design','plan','implement','verify','review','deliver','learn']),
+    z.enum(['pending','active','passed','stale'])),implementers:z.array(identifier).min(1).max(100)
+}).refine(r=>!r.localReady || (r.reviewPassed && r.stages.deliver==='active' && r.stages.learn==='pending'),'交付阶段不一致')
+  .refine(r=>!r.reviewPassed || [r.stages.requirements,r.stages.spec,r.stages.design,r.stages.plan,
+    r.stages.implement,r.stages.verify,r.stages.review].every(status=>status==='passed'),'审查前置条件不完整')
 export const decisionSchema = z.strictObject({
   requestId:identifier, version:z.int().positive(),decision:z.enum(['approve','reject']),
   reason:z.string().trim().max(500).regex(/^[^\x00-\x1f\x7f]*$/)

@@ -45,7 +45,9 @@ test('PostgreSQL 隔离、审批竞争、证据撤销、幂等、对账及审计
   await call('other','GET',list,undefined,404)
   const sha='f'.repeat(40)
   const input={sha,id:'job',eventId:'e1',sequence:1,version:0,branch:'feature',ciRunId:'1',requirements:sha,contract:sha,tree:sha,config:sha,
-     profiles:['typescript'],review:sha,reviewPassed:true,localReady:true,stages:{review:'passed'},implementers:['dev']}
+     profiles:['typescript'],review:sha,reviewPassed:true,localReady:true,stages:{requirements:'passed',spec:'passed',design:'passed',plan:'passed',implement:'passed',verify:'passed',review:'passed',deliver:'active',learn:'pending'},implementers:['dev']}
+  for(const change of [{implementers:[]},{stages:{}},{stages:{...input.stages,review:'pending'}},{reviewPassed:false}])
+    await call('dev','POST',list,{...input,...change},400)
   const initial=await call('dev','POST',list,input)
   assert.equal(initial.gate.status,'approval')
   assert.deepEqual(await call('dev','POST',list,input),initial)

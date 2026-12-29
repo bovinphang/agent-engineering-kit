@@ -31,7 +31,7 @@ test('团队快照与提交绑定，拒绝过期、断网及不安全服务地�
   await writeFile(join(root,'docs/06-tasks/contracts/one.json'),'{}');
   git('add','.');git('-c','user.name=Test','-c','user.email=test@example.invalid','commit','-m','fixture');
   Object.assign(process.env,{AEK_TEAM_URL:'https://test.invalid',AEK_PROJECT_ID:'p1',AEK_TEAM_TOKEN:'fixture'});
-  const state={id:'r1',stageStatus:{review:'passed'},artifactHashes:{},reviews:[{secret:'sensitive'}],evidence:[]};
+  const state={id:'r1',stageStatus:{requirements:'passed',spec:'passed',design:'passed',plan:'passed',implement:'passed',verify:'passed',review:'passed',deliver:'active',learn:'pending'},artifactHashes:{},reviews:[{secret:'sensitive'}],evidence:[]};
   let candidate;
   t.mock.method(globalThis,'fetch',async(url,opts)=>{
     assert.equal(opts.redirect,'error');
@@ -44,6 +44,12 @@ test('团队快照与提交绑定，拒绝过期、断网及不安全服务地�
   });
   await syncTeam(root,state,true,'12',1,0,['dev']);
   assert.equal((await teamGate(root,state)).ok,true);
+  await writeFile(join(root,'unsaved.txt'),'unexpected');
+  assert.equal((await teamGate(root,state)).ok,false);
+  await rm(join(root,'unsaved.txt'));
+  git('switch','-q','-c','feature/other');
+  assert.equal((await teamGate(root,state)).ok,false);
+  git('switch','-q','feature/test');
   state.reviews=[];
   assert.equal((await teamGate(root,state)).ok,false);
   globalThis.fetch.mock.mockImplementation(()=>{throw Error('offline')});

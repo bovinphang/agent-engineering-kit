@@ -26,7 +26,7 @@ test('实际 CLI 与 MCP 经 HTTP、签名 JWT 和 PostgreSQL 检查候选绑定
   await mkdir(join(root,'.ai-engineering'))
   const config=join(root,'.ai-engineering/config.json')
   await writeFile(config,'{"technologyProfiles":["typescript"]}')
-  const state={id:'sample',stageStatus:{review:'passed'},reviews:[{id:'pass'}],artifactHashes:{requirements:'ok',spec:'ok'},evidence:[],currentStage:'deliver'}
+  const state={id:'sample',stageStatus:{requirements:'passed',spec:'passed',design:'passed',plan:'passed',implement:'passed',verify:'passed',review:'passed',deliver:'active',learn:'pending'},reviews:[{id:'pass'}],artifactHashes:{requirements:'ok',spec:'ok'},evidence:[],currentStage:'deliver'}
   await writeFile(join(root,'.ai-engineering/state.json'),JSON.stringify(state))
   git('add','.')
   git('commit','-qm','test: 构造样例项目')

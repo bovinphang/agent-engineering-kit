@@ -101,6 +101,7 @@ test('筛选、九阶段证据、审计快照与导出权限', async () => {
 test('离线禁用决策，在线驳回校验理由和候选版本', async () => {
   const requests = await init()
   await click('审批中心')
+  expect(screen.getByText('同步序号 1 · 版本 9')).toBeInTheDocument()
   fireEvent(window, new Event('offline'))
   expect(button('批准')).toBeDisabled()
   fireEvent(window, new Event('online'))
@@ -120,6 +121,7 @@ test('离线禁用决策，在线驳回校验理由和候选版本', async () =>
 test('取消未产生审批，冲突后不重放旧决定', async () => {
   const requests = await init({ conflict: true })
   await click('审批中心')
+  expect(screen.getByText('同步序号 1 · 版本 9')).toBeInTheDocument()
   await click('批准')
   await click('取消')
   await click('批准')

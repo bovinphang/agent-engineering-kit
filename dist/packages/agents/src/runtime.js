@@ -1,6 +1,7 @@
 import { spawn, execFileSync } from 'node:child_process';
 import { mkdtemp, mkdir, rm, lstat } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 import { join, resolve, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -255,20 +256,54 @@ function parseReview(text, expectedTask) {
 function git(root, args) { return execFileSync('git', args, { cwd: root, encoding: 'utf8', timeout: 10000, stdio: ['ignore', 'pipe', 'pipe'] }).trim(); }
 async function freshReviewWorkspace(root) {
     const dir = await mkdtemp(join(tmpdir(), 'aek-review-'));
+    const original = await lstat(dir, { bigint: true });
+    const assertOwned = async () => {
+        const current = await lstat(dir, { bigint: true }).catch((error) => {
+            if (error.code !== 'ENOENT')
+                throw error;
+        });
+        if (current && (!current.isDirectory() || current.dev !== original.dev || current.ino !== original.ino)) {
+            throw Error(`Refusing to remove replaced review directory: ${dir}`);
+        }
+    };
+    const removeOwned = async () => {
+        for (let attempt = 0;; attempt++) {
+            await assertOwned();
+            try {
+                await rm(dir, { recursive: true, force: true });
+                return;
+            }
+            catch (error) {
+                if (attempt >= 10 || !['EBUSY', 'EPERM', 'ENOTEMPTY'].includes(error.code ?? ''))
+                    throw error;
+                await delay(100 * (attempt + 1));
+            }
+        }
+    };
     try {
         git(root, ['worktree', 'add', '--detach', dir, 'HEAD']);
     }
     catch (error) {
-        await rm(dir, { recursive: true, force: true });
+        await removeOwned();
         throw error;
     }
+    const registration = git(dir, ['rev-parse', '--absolute-git-dir']);
     return { dir, cleanup: async () => {
+            await assertOwned();
             try {
                 git(root, ['worktree', 'remove', '--force', dir]);
             }
-            finally {
-                await rm(dir, { recursive: true, force: true });
+            catch (error) {
+                // Git for Windows can return 255 after unregistering a still-busy directory.
+                // Never suppress failure when the registration persists or cannot be checked.
+                if (process.platform !== 'win32' || error.status !== 255)
+                    throw error;
+                const remaining = await lstat(registration).catch((e) => { if (e.code !== 'ENOENT')
+                    throw e; });
+                if (remaining)
+                    throw error;
             }
+            await removeOwned();
         } };
 }
 export async function runIndependentReview(root, agent, options = {}) {

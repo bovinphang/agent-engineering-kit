@@ -1,6 +1,10 @@
 # Changelog
 
-## 未发布
+## 0.3.0-rc.0 候选版（未发布）
+
+- 增加团队服务、中文工作台、OIDC 验证、独立审批、审计导出和 GitHub 提交状态回写，详见[团队接入](docs/09-delivery/v0.3-team.md)。
+- CLI 增加 team-sync、team-status、只读 mcp，以及 OpenCode、Gemini CLI 资产安装，保留现有本地项目行为。
+- 修复 Windows Claude 原生入口与参数分隔、Codex 超时重连事件误判。见[验收范围](docs/09-delivery/v0.3-verification.md)。
 
 - 新增 `typescript`、`c-cpp`、`android`、`ios` 和 `harmonyos` 五个内置技术栈包。项目可显式启用，手动 Skill、阶段 Agent 和独立审查均可读取对应指南。
 - 任务契约新增可选的 `verification.timeout_ms`，默认每条命令仍为 30000 毫秒。

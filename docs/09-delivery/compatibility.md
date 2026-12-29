@@ -4,9 +4,9 @@
 
 | 目标 | 项目安装位置 | 规则位置 | 本包实现 | 目标宿主实测 |
 |---|---|---|---|---|
-| Codex | `.agents/skills/` | `AGENTS.md` | S1 + S2 + CLI 模拟协议测试 | 待真实模型实测 |
-| Claude Code | `.claude/skills/` | `CLAUDE.md` | S1 + S2 + CLI 模拟协议测试 | 待真实模型实测 |
-| Cursor | `.cursor/skills/` | `.cursor/rules/ai-engineering.mdc` | S1 + S2 + CLI 模拟协议测试 | 待真实模型实测 |
+| Codex | `.agents/skills/` | `AGENTS.md` | S1 + S2 + CLI 模拟协议测试 | 实施与独立审查均已实测，含人工恢复 |
+| Claude Code | `.claude/skills/` | `CLAUDE.md` | S1 + S2 + CLI 模拟协议测试 | 实施与独立审查均已实测 |
+| Cursor | `.cursor/skills/` | `.cursor/rules/ai-engineering.mdc` | S1 + S2 + CLI 模拟协议测试 | 随附 CLI 未登录，S3 待验证 |
 | OpenCode | `.opencode/skills/` | `AGENTS.md` | S1 + S2，仅安装与文件校验 | 未实测 |
 | Windsurf | 待适配 | 待适配 | 未实现 | 未实测 |
 | Kilo | 待适配 | 待适配 | 未实现 | 未实测 |
@@ -45,4 +45,4 @@ aek uninstall opencode --dry-run
 
 平台版本发生变动时，应使用对应平台官方文档重验 Skills 入口、规则行为和命令能力。应对每个 Agent 分别记录：安装验证、可发现 Skill、短提示词触发、文件读写、CLI 执行、门禁阻断、恢复能力、独立审查与交付审批，不能将单一静态文件检查当作完整适配。
 
-V0.2 的实际操作命令及验收证据清单：[`v0.2-live-agent-acceptance.md`](v0.2-live-agent-acceptance.md)。本环境执行 `agent-check`：Codex、Claude、Cursor 均返回 `available: false`（未安装），不能将它们列为宿主实测成功。
+V0.2 的实际操作命令及验收证据清单：[`v0.2-live-agent-acceptance.md`](v0.2-live-agent-acceptance.md)。V0.3 实测结果见[验收记录](v0.3-verification.md)。

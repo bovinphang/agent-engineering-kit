@@ -132,8 +132,8 @@ export function buildApp({db,authenticate,provider,bindings}:Options) {
     const r=await find(c,p,runId)
     // Real-time MCP and CLI reads must never enqueue a publication or mutate a decision.
     await refresh(c,p,r,provider,false)
-    const {sha,config,review,contract,tree,requirements,version}=r
-    return {...gate(p,r),sha,config,review,contract,tree,requirements,version}
+    const {sha,branch,config,review,contract,tree,requirements,version}=r
+    return {...gate(p,r),sha,branch,config,review,contract,tree,requirements,version}
   })
   route('POST','/runs/:runId/refresh',async({c,p,runId})=>{
     const r=await find(c,p,runId)
